@@ -72,6 +72,7 @@ from maxtext.kernels.attention import ulysses_attention
 from maxtext.kernels.attention import usp_attention
 from maxtext.kernels.attention.ragged_attention import ragged_gqa
 from maxtext.kernels.attention.ragged_attention import ragged_mha
+from maxtext.kernels.neuron import flash_attention as neuron_flash_attention_kernel
 from maxtext.layers import nnx_wrappers
 from maxtext.layers.quantizations import AqtQuantization as Quant
 from maxtext.layers.quantizations import without_qwix_interception
@@ -2072,8 +2073,8 @@ class AttentionOp(nnx.Module):
         or (self.attention_kernel == "autoselected" and model_mode == MODEL_MODE_AUTOREGRESSIVE)
         or (self.attention_kernel == "autoselected" and length < 128)
         or (self.attention_kernel == "autoselected" and target_hardware == "cpu")
-        # TODO(neuron): route autoselected to an NKI flash-attention kernel once it is wired in.
-        or (self.attention_kernel == "autoselected" and target_hardware == "neuron")
+        # TODO(neuron): route autoselected to NKI flash attention once it is validated on Trainium.
+        or (self.attention_kernel == "autoselected" and self.config.hardware == "neuron")
         or (self.attention_kernel == "paged")
         or (self.attention_kernel in ("vllm_rpa", "vllm_batched_rpa"))
     ):
@@ -2094,6 +2095,22 @@ class AttentionOp(nnx.Module):
           kv_cache_part=kv_cache_part,
           sequence_load_balanced=sequence_load_balanced,
       )
+    elif self.attention_kernel == "flash" and self.config.hardware == "neuron":
+      if model_mode == MODEL_MODE_AUTOREGRESSIVE:
+        # The NKI prefill kernel does not handle decode; fall back to dot product like the GPU path.
+        return self.apply_attention_dot(
+            query,
+            key,
+            value,
+            decoder_segment_ids,
+            model_mode,
+            bidirectional_mask=bidirectional_mask,
+            record_max_logits=record_max_logits,
+        )
+      self._validate_neuron_flash_attention(
+          sinks, record_max_logits, bidirectional_mask, cp_size, decoder_segment_ids, decoder_segment_ids_kv
+      )
+      return self.neuron_flash_attention(query, key, value, decoder_segment_ids, target_hardware), None, None
     elif self.attention_kernel in ("flash", "autoselected"):
       if target_hardware == "tpu":
         key = _dequantize_if_quantized(key)
@@ -2127,10 +2144,6 @@ class AttentionOp(nnx.Module):
           self.max_logits = nnx.Intermediate(max_logits)
         return out, None, None
 
-      elif target_hardware == "neuron":
-        raise NotImplementedError(
-            "attention='flash' is not yet supported on Neuron; use attention='dot_product' or 'autoselected'."
-        )
       else:
         if self.attention_type == AttentionType.BLOCK_DIFFUSION:
           raise ValueError(
@@ -2362,6 +2375,70 @@ class AttentionOp(nnx.Module):
         return ragged_gqa(query, key, value, lengths, block_size=block_size)
 
     return wrap_ragged_attention(query, key, value, lengths, block_size)
+
+  def _validate_neuron_flash_attention(
+      self, sinks, record_max_logits, bidirectional_mask, cp_size, decoder_segment_ids, decoder_segment_ids_kv
+  ):
+    """Rejects features the NKI flash attention wrapper does not implement."""
+    unsupported = {
+        "attention sinks": sinks is not None,
+        "attn_logits_soft_cap": bool(self.attn_logits_soft_cap),
+        "record_max_logits": record_max_logits,
+        "bidirectional_mask": bidirectional_mask is not None,
+        "context parallelism": cp_size > 1,
+        "separate key/value segment ids": decoder_segment_ids_kv is not None
+        and decoder_segment_ids_kv is not decoder_segment_ids,
+        f"attention_type={self.attention_type.value!r}": self.attention_type
+        not in (AttentionType.GLOBAL, AttentionType.LOCAL_SLIDING),
+    }
+    found = [name for name, present in unsupported.items() if present]
+    if found:
+      raise ValueError(f"attention='flash' on Neuron does not support {', '.join(found)}; use attention='dot_product'.")
+
+  def neuron_flash_attention(
+      self,
+      query: Array,
+      key: Array | qwix.QArray,
+      value: Array | qwix.QArray,
+      decoder_segment_ids: Array | None,
+      target_hardware: str,
+  ) -> Array:
+    """NKI flash attention on AWS Neuron, run per device under shard_map.
+
+    On non-Neuron devices (hardware='neuron' on CPU in tests) the kernels run in the NKI simulator.
+    """
+    key = _dequantize_if_quantized(key)
+    value = _dequantize_if_quantized(value)
+    # (batch, length, heads, head_dim) -> (batch, heads, length, head_dim), matching flash_axis_names_*.
+    query, key, value = (jnp.transpose(x, (0, 2, 1, 3)) for x in (query, key, value))
+    reason = neuron_flash_attention_kernel.unsupported_reason(query.shape, key.shape)
+    if reason is not None:
+      raise ValueError(f"attention='flash' on Neuron: {reason}; use attention='dot_product'.")
+    sliding_window = self.sliding_window_size if self.attention_type == AttentionType.LOCAL_SLIDING else 0
+    axis_names_q = self._logical_to_mesh_axes(self.flash_axis_names_q)
+    axis_names_kv = self._logical_to_mesh_axes(self.flash_axis_names_kv)
+    segment_axis_names = None if decoder_segment_ids is None else self._logical_to_mesh_axes((BATCH_ATTN, Q_LENGTH))
+
+    @functools.partial(
+        jax.shard_map,
+        mesh=self.mesh,
+        in_specs=(axis_names_q, axis_names_kv, axis_names_kv, segment_axis_names),
+        out_specs=axis_names_q,
+        check_vma=False,
+    )
+    def wrap_flash_attention(query, key, value, decoder_segment_ids):
+      # Segment ids handle both packed sequences and padding exactly.
+      return neuron_flash_attention_kernel.flash_attention(
+          query,
+          key,
+          value,
+          decoder_segment_ids,
+          sliding_window=sliding_window or 0,
+          simulate=target_hardware != "neuron",
+      )
+
+    out = wrap_flash_attention(query, key, value, decoder_segment_ids)
+    return jnp.transpose(out, (0, 2, 1, 3))
 
   def tpu_flash_attention(
       self,

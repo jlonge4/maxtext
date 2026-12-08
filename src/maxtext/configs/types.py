@@ -3090,7 +3090,9 @@ DEFAULT_LOGICAL_AXIS_RULES: list[list] = [
 class HardwareAndMesh(BaseModel):
   """Configuration for hardware and parallelism mesh."""
 
-  hardware: Literal["tpu", "gpu", "gpu_multiprocess", "cpu"] = Field("tpu", description="The type of hardware to run on.")
+  hardware: Literal["tpu", "gpu", "gpu_multiprocess", "cpu", "neuron"] = Field(
+      "tpu", description="The type of hardware to run on."
+  )
   num_slices: int = Field(-1, description="Number of TPU slices. Automatically determined.")
   mesh_axes: list[str] = Field(
       default_factory=lambda: copy.deepcopy(DEFAULT_MESH_AXES),
@@ -8083,6 +8085,10 @@ class MaxTextConfig(
     # Megablox Pallas Mosaic kernels are TPU-specific; automatically fall back to jax.lax.ragged_dot on CPU.
     if self.hardware == "cpu" and self.megablox:
       self.megablox = False
+    # Megablox and Tokamax GMM are TPU Pallas kernels; on AWS Neuron (Trainium) fall back to jax.lax.ragged_dot.
+    if self.hardware == "neuron":
+      self.megablox = False
+      self.use_tokamax_gmm = False
 
     # Check for AQT deprecation warning
     if self.quantization and not self.use_qwix_quantization:

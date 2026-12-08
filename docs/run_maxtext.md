@@ -19,6 +19,13 @@ Get started quickly on a single machine. Clone the repo, install dependencies, a
 Run MaxText on single-host NVIDIA GPUs (e.g., A3 High/Mega). Includes Docker setup, NVIDIA Container Toolkit installation, and 1B/7B model training examples.
 :::
 
+:::{grid-item-card} 🟠 AWS Trainium (Neuron, experimental)
+:link: run_maxtext/run_maxtext_on_neuron
+:link-type: doc
+
+Run MaxText on AWS Trainium with `hardware=neuron` through the jax-neuronx plugin. Covers install, support tiers, and single- and multi-node launches.
+:::
+
 :::{grid-item-card} 🚀 At scale with Cluster Toolkit (GKE)
 :link: run_maxtext/run_maxtext_via_cluster_toolkit
 :link-type: doc
@@ -70,6 +77,7 @@ maxdepth: 1
 ---
 run_maxtext/run_maxtext_localhost.md
 run_maxtext/run_maxtext_single_host_gpu.md
+run_maxtext/run_maxtext_on_neuron.md
 run_maxtext/run_maxtext_via_cluster_toolkit.md
 run_maxtext/run_maxtext_via_xpk.md
 run_maxtext/run_maxtext_via_pathways.md

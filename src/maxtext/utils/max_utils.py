@@ -348,6 +348,12 @@ def maybe_initialize_jax_distributed_system(raw_keys):
     max_logging.log("Jax distributed system initialized on CPUs!")
     return
 
+  # Initialization for AWS Neuron (Trainium) backend
+  if is_neuron_backend(raw_keys):
+    max_logging.log("Attempting to initialize the jax distributed system for Neuron backend...")
+    initialize_jax_for_neuron(raw_keys)
+    return
+
   # Initialization for gpu_multiprocess hardware
   if raw_keys["hardware"] == "gpu_multiprocess":
     max_logging.log("Attempting to initialize the jax distributed system for gpu_multiprocess hardware...")
@@ -380,6 +386,28 @@ def maybe_initialize_jax_distributed_system(raw_keys):
     else:
       initialize_jax_for_tpu_with_emergency_checkpointing(raw_keys)
     max_logging.log("Jax distributed system initialized on TPUs!")
+
+
+def initialize_jax_for_neuron(raw_keys):
+  """Jax distributed initialize for AWS Neuron (Trainium).
+
+  Multi-node runs pass the coordinator explicitly (JAX_COORDINATOR_IP/PORT, NNODES, NODE_RANK) or run
+  under Slurm, where jax.distributed auto-detects the cluster. A single host needs no initialization.
+  """
+  timeout = raw_keys["jax_distributed_initialization_timeout"]
+  if os.environ.get("JAX_COORDINATOR_IP") is not None:
+    jax.distributed.initialize(
+        coordinator_address=f"{os.environ['JAX_COORDINATOR_IP']}:{os.environ['JAX_COORDINATOR_PORT']}",
+        num_processes=int(os.environ["NNODES"]),
+        process_id=int(os.environ["NODE_RANK"]),
+        initialization_timeout=timeout,
+    )
+  elif int(os.environ.get("SLURM_NTASKS", "1")) > 1:
+    jax.distributed.initialize(initialization_timeout=timeout)
+  else:
+    max_logging.log("Single-host Neuron run; skipping jax distributed initialization.")
+    return
+  max_logging.log(f"Jax distributed system initialized on Neuron! Global devices: {len(jax.devices())}")
 
 
 def initialize_jax_for_gpu(raw_keys):
@@ -496,6 +524,11 @@ def get_num_slices(raw_keys, config=None):
 def is_cpu_backend(raw_keys):
   """Determine whether Maxtext is intended to run on a CPU backend."""
   return raw_keys.get("hardware") == "cpu"
+
+
+def is_neuron_backend(raw_keys):
+  """Determine whether Maxtext is intended to run on an AWS Neuron (Trainium) backend."""
+  return raw_keys.get("hardware") == "neuron"
 
 
 def is_gpu_backend(raw_keys):

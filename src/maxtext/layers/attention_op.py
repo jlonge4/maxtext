@@ -2072,6 +2072,8 @@ class AttentionOp(nnx.Module):
         or (self.attention_kernel == "autoselected" and model_mode == MODEL_MODE_AUTOREGRESSIVE)
         or (self.attention_kernel == "autoselected" and length < 128)
         or (self.attention_kernel == "autoselected" and target_hardware == "cpu")
+        # TODO(neuron): route autoselected to an NKI flash-attention kernel once it is wired in.
+        or (self.attention_kernel == "autoselected" and target_hardware == "neuron")
         or (self.attention_kernel == "paged")
         or (self.attention_kernel in ("vllm_rpa", "vllm_batched_rpa"))
     ):
@@ -2125,6 +2127,10 @@ class AttentionOp(nnx.Module):
           self.max_logits = nnx.Intermediate(max_logits)
         return out, None, None
 
+      elif target_hardware == "neuron":
+        raise NotImplementedError(
+            "attention='flash' is not yet supported on Neuron; use attention='dot_product' or 'autoselected'."
+        )
       else:
         if self.attention_type == AttentionType.BLOCK_DIFFUSION:
           raise ValueError(

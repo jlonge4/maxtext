@@ -1,0 +1,12 @@
+# AWS Neuron (Trainium) backend. Install with the Neuron package index:
+#   pip install -r neuron-requirements.txt --extra-index-url https://pip.repos.neuron.amazonaws.com
+# jax-neuronx caps JAX at 0.11.2; MaxText pre-training otherwise targets JAX 0.12.
+-r requirements.txt
+diffusers>=0.42.1
+flax>=0.12.12
+jax==0.11.2
+jaxlib==0.11.2
+jax-neuronx==0.11.2.*
+libneuronxla>=3.0.12874.0
+neuronx-cc
+nki

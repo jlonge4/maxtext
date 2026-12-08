@@ -1,0 +1,53 @@
+Platform 'neuron' is experimental and not all JAX functionality may be correctly supported!
+2026-Dec-08 16:52:49.0701 1717:1754 [0] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+2026-Dec-08 16:52:49.0702 1717:1754 [0] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+2026-Dec-08 16:52:49.0702 1717:1757 [1] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+2026-Dec-08 16:52:49.0702 1717:1760 [2] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+2026-Dec-08 16:52:49.0702 1717:1763 [3] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+devices [NeuronCore(id=0), NeuronCore(id=1), NeuronCore(id=2), NeuronCore(id=3)]
+mha_f32: PASS tol=0.01 out=2.90e-03 dq=1.53e-03 dk=1.44e-03 dv=9.67e-04 compile+run=3.9s
+gqa_bf16: PASS tol=0.02 out=1.99e-03 dq=3.06e-03 dk=3.06e-03 dv=2.82e-03 compile+run=4.1s
+gqa_bf16_s2048: PASS tol=0.02 out=2.06e-03 dq=2.98e-03 dk=2.92e-03 dv=2.87e-03 compile+run=9.5s
+swa_bf16: PASS tol=0.02 out=2.01e-03 dq=2.99e-03 dk=2.94e-03 dv=2.83e-03 compile+run=4.1s
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/jax/_src/interpreters/partial_eval.py", line 1762, in default_process_primitive
+    out_avals, effs = _cached_abstract_eval(primitive, *avals, **params)
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: unhashable type: 'DynamicJaxprTracer'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/jax/_src/interpreters/partial_eval.py", line 1585, in _verify_params_are_hashable
+    hash(v)
+TypeError: unhashable type: 'DynamicJaxprTracer'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "~/maxtext-val/maxtext/../device_flash_check.py", line 35, in <module>
+    out = jax.jit(fn)(put(q), put(k), put(v), put(seg)); out.block_until_ready()
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/maxtext-val/maxtext/../device_flash_check.py", line 30, in <lambda>
+    fn = lambda q, k, v, seg: nf.flash_attention(q, k, v, seg, sliding_window=win, simulate=False)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/maxtext-val/maxtext/src/maxtext/kernels/neuron/flash_attention.py", line 185, in flash_attention
+    return _flash_attention(q, k, v, bound_min, bound_max, sliding_window, simulate)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/maxtext-val/maxtext/src/maxtext/kernels/neuron/flash_attention.py", line 135, in _flash_attention
+    return _forward(q, k, v, bound_min, bound_max, sliding_window, simulate)[0]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/maxtext-val/maxtext/src/maxtext/kernels/neuron/flash_attention.py", line 112, in _forward
+    out, neg_max, sum_recip = _call(
+                              ^^^^^^
+  File "~/maxtext-val/maxtext/src/maxtext/kernels/neuron/flash_attention.py", line 80, in _call
+    outs = kernel(*args, **array_kwargs, **static_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: As of JAX v0.7, parameters to jaxpr equations must have __hash__ and __eq__ methods. In a call to primitive nki_call, the value of parameter bound_min was not hashable: JitTracer(float32[8,256,1])
+--------------------
+For simplicity, NKI has removed its internal frames from the traceback of this exception. Set NKI_TRACEBACK_FILTERING=off to include these.
+--------------------
+For simplicity, JAX has removed its internal frames from the traceback of the following exception. Set JAX_TRACEBACK_FILTERING=off to include these.
+packed_bf16: ERROR TypeError: As of JAX v0.7, parameters to jaxpr equations must have __hash__ and __eq__ methods. In a call to primitive nki_call, the value of parameter bound_min was not hashable: JitTracer(float32[8,256,1])
+DEVICE_FLASH_FAILS 1
+DEVCHECK_RC=0

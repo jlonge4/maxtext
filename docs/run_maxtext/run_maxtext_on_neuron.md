@@ -17,19 +17,55 @@
 # On AWS Trainium (Neuron)
 
 > **Experimental.** `hardware=neuron` runs MaxText through the
-> [jax-neuronx](https://awsdocs-neuron.readthedocs-hosted.com/) PJRT plugin. The config, distributed-init,
-> attention and MoE dispatch paths are covered by CPU unit tests; end-to-end runs on Trainium are not yet validated.
+> [jax-neuronx](https://awsdocs-neuron.readthedocs-hosted.com/) PJRT plugin. Config and distributed initialization are
+> covered by CPU unit tests, and NKI flash-attention outputs and gradients are tested in the CPU simulator. Dense
+> llama2-7b pre-training has been run end to end on a trn2.48xlarge with `attention=dot_product` and
+> `attention=flash` ([results](../../hw_validation/README.md)).
 
-## Support tiers
+## Feature status
 
-| Feature                                                     | Status                                                                     |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Dense pre-training / SFT, `attention=dot_product`           | Supported (target)                                                         |
-| FSDP, tensor, data parallelism                              | Supported (target)                                                         |
-| MoE (`jax.lax.ragged_dot` fallback)                         | Experimental; Megablox / Tokamax GMM are disabled                          |
-| `attention=flash` (NKI flash attention)                     | Experimental: causal and sliding-window, packing, GQA; simulator-validated |
-| Context parallelism (ring / Ulysses / USP), ragged decoding | Unsupported (TPU or GPU only)                                              |
-| Inference / vLLM, fp8, qwix quantization                    | Unsupported                                                                |
+Status reflects demonstrated Neuron capability, not general MaxText capability. A feature is marked ✅ only when it
+has been exercised on Trainium hardware.
+
+- ✅ Validated end-to-end on Trainium hardware
+- 🟡 Implemented or expected to work, but not validated end-to-end
+- ❌ Unsupported
+
+| Feature | Status | Validation / limitation |
+| --- | :---: | --- |
+| Single-host dense pre-training | ✅ | Llama 2 7B trained for 20 synthetic-data steps on trn2.48xlarge |
+| Dot-product attention | ✅ | Tiny model and Llama 2 7B training |
+| NKI flash attention | ✅ | Tiny model and Llama 2 7B training |
+| Flash-attention backward pass | ✅ | Used in training and compared numerically with a JAX reference |
+| FSDP | ✅ | Validated with 4-way and 64-way FSDP |
+| MHA and GQA flash attention | ✅ | Forward and gradient parity checked directly on Trainium |
+| Sliding-window flash attention | ✅ | Kernel forward and gradient parity checked directly on Trainium |
+| Packed flash attention | ✅ | Kernel forward and gradient parity checked; not tested in full training |
+| Sequence length 2048 | ✅ | Validated with Llama 2 7B and direct kernel checks |
+| Synthetic input pipeline | ✅ | Used for all end-to-end training runs |
+| Real-dataset pre-training | 🟡 | Not yet run |
+| Supervised fine-tuning | 🟡 | Uses the generic training path but has not been run on Trainium |
+| Checkpoint save, restore, and resume | 🟡 | Generic Orbax path exists but was disabled in hardware validation |
+| Data parallelism | 🟡 | Expected through the generic JAX mesh path; not independently validated |
+| Tensor parallelism | 🟡 | Expected through the generic JAX mesh path; not validated |
+| Pipeline parallelism | 🟡 | Not validated |
+| Multi-node training over EFA | 🟡 | Distributed initialization was added, but no multi-node run has completed |
+| MoE with `jax.lax.ragged_dot` | 🟡 | TPU-specific GMM kernels are disabled; no MoE forward/backward hardware run |
+| Additional model families | 🟡 | Only Llama 2 and a synthetic tiny configuration were validated |
+| Clean-venv installation | 🟡 | Documented, but validation reused a Neuron container environment |
+| `attention=autoselected` using NKI flash | 🟡 | Currently selects dot-product attention on Neuron |
+| Chunked prefill | ❌ | Not supported by the NKI flash-attention integration |
+| Context parallelism: ring | ❌ | Unsupported |
+| Context parallelism: Ulysses | ❌ | Unsupported |
+| Context parallelism: USP | ❌ | Unsupported |
+| Ragged decoding | ❌ | No Neuron kernel |
+| vLLM integration | ❌ | Unsupported |
+| Inference/decode support | ❌ | Not a validated backend; flash decode internally falls back to dot product |
+| FP8 training | ❌ | Unsupported |
+| Qwix quantization | ❌ | Unsupported |
+| Megablox GMM | ❌ | TPU-specific; disabled on Neuron |
+| Tokamax GMM | ❌ | TPU-specific; disabled on Neuron |
+| M3 models | ❌ | Neuron is not recognized by the M3 platform-selection layer |
 
 ## NKI flash attention
 
@@ -37,7 +73,7 @@
 (`attention_cte`) and its flash-attention backward (`attention_bwd`) through a `jax.custom_vjp`, with each
 device running the kernels on its shard under `shard_map`. It requires sequence lengths that are multiples of
 128, `head_dim <= 128`, and no context parallelism, attention sinks or logit soft-capping; decode falls back
-to dot product. `autoselected` still uses dot-product attention until the kernels are validated on Trainium.
+to dot product. `autoselected` still uses dot-product attention.
 
 With `hardware=neuron` on non-Neuron devices (for example CPU in unit tests), the kernels run in the NKI
 simulator, so the attention path, gradients included, can be tested without Trainium:
@@ -60,6 +96,8 @@ python -c "import jax; print(jax.devices())"  # Expect neuron devices.
 ```
 
 ## Single host
+
+llama2-7b needs a trn2.48xlarge; it does not fit in the HBM of a trn2.3xlarge.
 
 ```bash
 python3 -m maxtext.trainers.pre_train.train src/maxtext/configs/base.yml \

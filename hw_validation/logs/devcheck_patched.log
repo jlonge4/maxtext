@@ -1,0 +1,14 @@
+Platform 'neuron' is experimental and not all JAX functionality may be correctly supported!
+2026-Dec-08 16:55:02.0110 5112:5155 [2] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+2026-Dec-08 16:55:02.0111 5112:5155 [2] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+2026-Dec-08 16:55:02.0112 5112:5149 [0] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+2026-Dec-08 16:55:02.0112 5112:5158 [3] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+2026-Dec-08 16:55:02.0112 5112:5152 [1] nccl/lib/src/include/socket.h:405 CCOM WARN Skipping IPv6 loopback address
+devices [NeuronCore(id=0), NeuronCore(id=1), NeuronCore(id=2), NeuronCore(id=3)]
+mha_f32: PASS tol=0.01 out=2.90e-03 dq=1.53e-03 dk=1.44e-03 dv=9.67e-04 compile+run=0.5s
+gqa_bf16: PASS tol=0.02 out=1.99e-03 dq=3.06e-03 dk=3.06e-03 dv=2.82e-03 compile+run=0.5s
+gqa_bf16_s2048: PASS tol=0.02 out=2.06e-03 dq=2.98e-03 dk=2.92e-03 dv=2.87e-03 compile+run=3.7s
+swa_bf16: PASS tol=0.02 out=2.01e-03 dq=2.99e-03 dk=2.94e-03 dv=2.83e-03 compile+run=0.5s
+packed_bf16: PASS tol=0.02 out=1.87e-03 dq=3.12e-03 dk=3.07e-03 dv=2.80e-03 compile+run=6.3s
+DEVICE_FLASH_FAILS 0
+DEVCHECK_RC=0

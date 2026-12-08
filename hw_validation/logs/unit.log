@@ -1,0 +1,12 @@
++ echo PIP_RC=0
+PIP_RC=0
++ echo EDIT_RC=0
+EDIT_RC=0
+~/maxtext-val/venv/lib/python3.12/site-packages/nkilib_src/__init__.py 0.8.0+43337298996.gb3143760
+=== backend test (JAX_PLATFORMS=cpu)
+.....                                                                    [100%]
+5 passed in 3.65s
+=== flash test (JAX_PLATFORMS=cpu)
+........                                                                 [100%]
+8 passed in 9.15s
+UNIT_DONE

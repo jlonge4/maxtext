@@ -1,0 +1,79 @@
+# neuron-backend on Trainium2 (2026-12-08)
+
+Hardware validation of `hardware=neuron`. Branch head 5a95259, plus the flash attention fix in
+bf5be63. Small runs used a trn2.3xlarge (1 chip, 4 logical cores at LNC=2, 24 GB HBM per logical
+core), and llama2-7b used a trn2.48xlarge (16 chips, 64 logical cores).
+
+## Logs
+
+`logs/` holds the complete log of each passing run, with only the Goodput credential warnings
+removed. `logs/before_fix/` holds the flash failures at 5a95259, and `logs/oom_trn2_3xlarge/` holds
+the llama2-7b compile failures on a trn2.3xlarge. The `*.sh` files are the exact commands that
+produced each log.
+
+## Environment
+
+| | |
+|---|---|
+| Stack | Python 3.12.14, jax/jaxlib 0.11.2, jax-neuronx 0.11.2.1.0.15910, libneuronxla 3.0.13136, neuronx-cc 2.29.9684, nki 0.8.0 (a Neuron JAX training container) |
+| Install | `venv --system-site-packages` over the container's stack, then `neuron-requirements.txt` constrained to the container's jax/neuronx-cc/nki, then `pip install -e . --no-deps`. nki-library installs as `nki_library 0.0.0.0a0+aca8145b` (`setup.sh`, `logs/setup.log`). The doc's fresh-venv path was not tried |
+| Run command | `run_train.sh <name> <attention> [k=v]`: `train src/maxtext/configs/base.yml hardware=neuron dataset_type=synthetic enable_checkpointing=false jax_cache_dir=...` |
+| Tiny model | `tiny_args.txt`: emb 512, 8 q / 4 kv heads, head_dim 64, mlp 2048, 2 layers, vocab 32000, pdbs 1, seq 1024, 10 steps, FSDP over 4 cores |
+
+## Results on trn2.3xlarge
+
+| Check | Result | Log |
+|---|---|---|
+| `jax.devices()` | PASS: `NeuronCore(id=0..3)` | `logs/setup.log` |
+| `neuron_backend_test.py` (CPU) | PASS 5/5 | `logs/unit.log` |
+| `neuron_flash_attention_test.py` (simulator) | PASS 8/8 | `logs/unit.log` |
+| Tiny, `attention=dot_product` | PASS: loss 10.883 → 10.581, 10 to 12 ms/step, about 98k tokens/s/device, 123 s wall including about 80 s compile | `logs/tiny_dot.log`, `metrics/tiny_dot.metrics.jsonl` |
+| Tiny, `attention=flash` | PASS: loss equals dot_product at every step (max relative difference 8.4e-6), 103 s wall | `logs/tiny_flash2.log`, `metrics/tiny_flash2.metrics.jsonl` |
+| NKI fwd+bwd on device vs f32 reference (MHA f32, GQA bf16 at 512/2048, sliding window 128, packed) | PASS: max relative error 3.1e-3 on out/dq/dk/dv | `device_flash_check.py`, `logs/devcheck_patched.log` |
+| llama2-7b (doc command) | Does not fit: `NCC_EVRF009 ... Needed 27,582,159,100 bytes (25 GB) vs. available 25,769,803,776 bytes (24 GB)`. With `weight_dtype=bfloat16` it needs 28 GB | `logs/oom_trn2_3xlarge/` |
+
+## llama2-7b on trn2.48xlarge
+
+Command (`l7_48.sh`): the doc's command (`model_name=llama2-7b dataset_type=synthetic
+per_device_batch_size=1 max_target_length=2048 steps=20`), plus `enable_checkpointing=false` and
+`jax_cache_dir`. It uses the default `ici_fsdp_parallelism=-1`, which gives 64-way FSDP. The model
+has 6.738 B parameters and 84.49 TFLOP per device per step.
+
+| | dot_product | flash |
+|---|---|---|
+| Result | PASS, 1,613 s wall | PASS, 1,120 s wall |
+| Cold compile (config to step 0) | 18.7 min | 16.9 min |
+| Step 2 (every run, cause unknown) | 17.9 s | 18.0 s |
+| Steady step time (steps 3 to 19) | 2.23 s | 2.05 s |
+| Tokens/s per chip | about 3,670 | about 4,000 |
+| TFLOP/s per logical core / approx MFU (167 TFLOP/s bf16 per core) | 37.9 / 23% | 41.3 / 25% |
+| Loss, step 0 → 19 (synthetic data: shows only that training runs) | 10.870 → 0.523 | 10.870 → 0.523 |
+| Flash vs dot_product loss, relative | | 1.8e-7 at step 0, 5e-4 to 7.3e-4 from step 8 on (bf16 scale) |
+| HBM per core after param init | 7.49 / 24 GB | 6.68 / 24 GB |
+
+Logs: `logs/l7_48_dot.log`, `logs/l7_48_flash.log`; metrics in `metrics/l7_48_*.metrics.jsonl`.
+Peak HBM was not visible in the logs; measuring it would need `neuron-top` during a run.
+
+## Flash attention fix (bf5be63)
+
+At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive
+nki_call, the value of parameter bound_min was not hashable: JitTracer(float32[8,1024,1])`
+(`logs/before_fix/`). It failed on every run with segment ids,
+including synthetic data. nki 0.8.0's JAX frontend (`nki/framework/jax.py:81-93`) turns array
+keyword arguments into `nki_call` primitive params, which must be hashable, and its lowering
+forwards only positional operands. The simulator tests did not catch it because `simulate=True`
+goes through `pure_callback`.
+
+bf5be63 makes `_call` pass every kernel argument positionally, in the kernel's signature order.
+All flash results above are with this commit (`flash_positional.patch` is the same change).
+A test that runs `_call` with `simulate=False` on a Neuron device, or that checks the argument
+order, would catch a regression.
+
+## Notes for the doc
+
+1. "End-to-end runs on Trainium are not yet validated" is out of date: llama2-7b trains end to
+   end on a trn2.48xlarge with `dot_product` and with `flash`.
+2. The llama2-7b example needs a trn2.48xlarge. It does not fit on a trn2.3xlarge, even with
+   bf16 weights. `llama2-7b.yml` is under `configs/models/deprecated/`, though the name still resolves.
+3. Off GCP, every run logs harmless Goodput `DefaultCredentialsError` warnings;
+   `enable_goodput_recording=false monitor_goodput=false` silences them.

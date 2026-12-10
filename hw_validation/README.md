@@ -54,6 +54,22 @@ has 6.738 B parameters and 84.49 TFLOP per device per step.
 Logs: `logs/l7_48_dot.log`, `logs/l7_48_flash.log`; metrics in `metrics/l7_48_*.metrics.jsonl`.
 Peak HBM was not visible in the logs; measuring it would need `neuron-top` during a run.
 
+## Checkpoint round trip on trn2.48xlarge (2026-12-10)
+
+A tiny Llama 2 configuration (1 layer, embedding dimension 128, MLP dimension 256, 2 query heads, 2 KV heads,
+head dimension 64, vocabulary 1024, sequence length 128) ran with synthetic data, dot-product attention, and the
+default 64-way FSDP mesh. Checkpoints and metrics were written only to instance-local NVMe; the run did not use
+object storage or shared network storage.
+
+The first process trained through step 1 and finalized checkpoints 0 and 1. A new Python process using the same run
+directory restored the checkpoint, started at step 2, and completed through step 3, finalizing checkpoints 2 and 3.
+Loss remained continuous across the process boundary: 7.419943 (step 0), 7.416949 (step 1), 7.416618 (step 2), and
+7.415594 (step 3).
+
+The cold step-0 save took 276 seconds because the first device-to-host transfer triggered a one-time Neuron compile;
+subsequent checkpoint finalization took about 0.6 seconds. The Neuron container environment used JAX/JAXlib 0.11.2
+and Orbax 0.12.13, and `python -m pip check` reported no broken requirements after the run.
+
 ## Flash attention fix (bf5be63)
 
 At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive

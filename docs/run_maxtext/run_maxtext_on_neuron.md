@@ -45,7 +45,7 @@ has been exercised on Trainium hardware.
 | Synthetic input pipeline | ✅ | Used for all end-to-end training runs |
 | Real-dataset pre-training | 🟡 | Not yet run |
 | Supervised fine-tuning | 🟡 | Uses the generic training path but has not been run on Trainium |
-| Checkpoint save, restore, and resume | 🟡 | Generic Orbax path exists but was disabled in hardware validation |
+| Checkpoint save, restore, and resume | ✅ | Tiny Llama 2 saved steps 0–1, then resumed in a fresh process at step 2 and completed through step 3 |
 | Data parallelism | 🟡 | Expected through the generic JAX mesh path; not independently validated |
 | Tensor parallelism | 🟡 | Expected through the generic JAX mesh path; not validated |
 | Pipeline parallelism | 🟡 | Not validated |

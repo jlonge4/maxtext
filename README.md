@@ -46,7 +46,7 @@ has been exercised on Trainium hardware.
 | Synthetic input pipeline | ✅ | Used for all end-to-end training runs |
 | Real-dataset pre-training | 🟡 | Not yet run |
 | Supervised fine-tuning | 🟡 | Uses the generic training path but has not been run on Trainium |
-| Checkpoint save, restore, and resume | 🟡 | Generic Orbax path exists but was disabled in hardware validation |
+| Checkpoint save, restore, and resume | ✅ | Tiny Llama 2 saved steps 0–1, then resumed in a fresh process at step 2 and completed through step 3 |
 | Data parallelism | 🟡 | Expected through the generic JAX mesh path; not independently validated |
 | Tensor parallelism | 🟡 | Expected through the generic JAX mesh path; not validated |
 | Pipeline parallelism | 🟡 | Not validated |
@@ -78,9 +78,9 @@ The current validation used:
 - 4-way and 64-way FSDP.
 - Dot-product and NKI flash attention.
 
-The Llama 2 7B runs completed 20 optimizer steps with each attention implementation. Checkpointing was disabled. See
-[the hardware validation report](hw_validation/README.md) for commands, environment versions, metrics, numerical
-comparisons, and preserved failure logs.
+The Llama 2 7B runs completed 20 optimizer steps with each attention implementation. A separate tiny Llama 2 run
+validated synchronous Orbax saves and fresh-process resume. See [the hardware validation report](hw_validation/README.md)
+for commands, environment versions, metrics, numerical comparisons, and preserved failure logs.
 
 ## Installation
 
@@ -159,8 +159,8 @@ manually on Trainium, but scheduled Trainium CI is still missing.
 ## Project status
 
 This is a bring-up branch intended to establish a working Trainium training path and make unsupported areas explicit.
-The highest-priority parity work is checkpoint round-trip validation, real datasets and SFT, MoE execution, additional
-mesh configurations, multi-node training, a second model family, and scheduled Trainium CI.
+The highest-priority parity work is real datasets and SFT, MoE execution, additional mesh configurations, multi-node
+training, a second model family, and scheduled Trainium CI.
 
 ## License
 

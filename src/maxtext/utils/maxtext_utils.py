@@ -2614,6 +2614,17 @@ def add_config_to_summary_writer(config, summary_writer):
       max_utils.add_text_to_summary_writer(key, str(value), summary_writer)
 
 
+def _create_neuron_pipeline_device_mesh(
+    ici_parallelism: Sequence[int], mesh_axes: Sequence[str], devices: Sequence[object]
+) -> np.ndarray:
+  """Creates a Neuron mesh whose pipeline-stage peers are adjacent devices."""
+  stage_axis = mesh_axes.index("stage")
+  physical_axis_order = [axis for axis in range(len(ici_parallelism)) if axis != stage_axis] + [stage_axis]
+  physical_shape = [ici_parallelism[axis] for axis in physical_axis_order]
+  physical_mesh = np.asarray(devices, dtype=object).reshape(physical_shape)
+  return np.moveaxis(physical_mesh, -1, stage_axis)
+
+
 def create_device_mesh(config, devices=None):
   """Creates a device mesh with each slice in its own data parallel group. If there is only one slice, uses two replicas"""
   if devices is None:
@@ -2682,7 +2693,9 @@ def create_device_mesh(config, devices=None):
           allow_split_physical_axes=allow_split_physical_axes,
       )
   else:
-    if allow_split_physical_axes:
+    if config.hardware == "neuron" and config.ici_pipeline_parallelism > 1:
+      mesh = _create_neuron_pipeline_device_mesh(ici_parallelism, config.mesh_axes, devices)
+    elif allow_split_physical_axes:
       if max_utils.is_valid_custom_mesh(ici_parallelism, config.custom_mesh):
         mesh = mesh_utils.create_device_mesh(
             [16, 16],

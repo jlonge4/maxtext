@@ -943,6 +943,20 @@ class TestMeshUtils(unittest.TestCase):
     shard_mode: str = ShardMode.EXPLICIT
     mesh_axes: Sequence[str] = field(default_factory=lambda: ["data", "model"])
 
+  @dataclass
+  class NeuronPipelineConfig:
+    hardware: str = "neuron"
+    num_slices: int = 1
+    subslice_shape: str = ""
+    enable_single_controller: bool = False
+    inference_benchmark_test: bool = False
+    ici_parallelism: list[int] = field(default_factory=lambda: [1, 2, 4, 1])
+    allow_split_physical_axes: bool = False
+    mesh_axes: list[str] = field(default_factory=lambda: ["data", "stage", "fsdp", "tensor"])
+    mesh_ring_axis: str = ""
+    use_lineage: bool = False
+    ici_pipeline_parallelism: int = 2
+
   def setUp(self):
     # Setup a dummy device array for the mock to return
     devices = jax.devices()
@@ -1028,6 +1042,14 @@ class TestMeshUtils(unittest.TestCase):
 
     devices_array = maxtext_utils.create_device_mesh(config, devices=jax.devices()[:1])
     self.assertEqual(devices_array.shape, (1,) * len(mesh_axes))
+
+  def test_neuron_pipeline_mesh_places_stage_devices_adjacent(self):
+    devices = np.arange(8)
+
+    devices_array = maxtext_utils.create_device_mesh(self.NeuronPipelineConfig(), devices)
+
+    self.assertEqual(devices_array.shape, (1, 2, 4, 1))
+    np.testing.assert_array_equal(devices_array[0, :, :, 0].T, np.arange(8).reshape(4, 2))
 
 
 class TestCreateDeviceMeshRingAxis(unittest.TestCase):

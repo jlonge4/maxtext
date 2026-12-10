@@ -123,7 +123,7 @@ class NeuronFlashAttentionTest(parameterized.TestCase):
 
 class NeuronAttentionOpIntegrationTest(absltest.TestCase):
 
-  def test_training_step_routes_neuron_flash_and_matches_dot_product(self):
+  def test_training_step_autoselects_neuron_flash_and_matches_dot_product(self):
     seq, emb_dim, num_q_heads, num_kv_heads, head_dim = 128, 128, 2, 1, 64
     cfg = pyconfig.initialize(
         ["", get_test_config_path()],
@@ -132,7 +132,7 @@ class NeuronAttentionOpIntegrationTest(absltest.TestCase):
         enable_checkpointing=False,
         skip_jax_distributed_system=True,
         hardware="neuron",
-        attention="flash",
+        attention="autoselected",
         dataset_type="synthetic",
         per_device_batch_size=1,
         max_target_length=seq,
@@ -157,7 +157,7 @@ class NeuronAttentionOpIntegrationTest(absltest.TestCase):
         "num_kv_heads": num_kv_heads,
         "dtype": jnp.float32,
     }
-    flash_op = AttentionOp(attention_kernel="flash", **op_kwargs)
+    autoselected_op = AttentionOp(attention_kernel="autoselected", **op_kwargs)
     dot_op = AttentionOp(attention_kernel="dot_product", **op_kwargs)
 
     keys = jax.random.split(jax.random.key(1), 5)
@@ -194,8 +194,11 @@ class NeuronAttentionOpIntegrationTest(absltest.TestCase):
         output = output / exponentials_sum
       return jnp.mean(jnp.square(output - target))
 
+    flash_calls = []
+
     def cpu_flash_attention(query, key, value, segment_ids, sliding_window, simulate):
       del simulate
+      flash_calls.append(query.shape)
       return _reference_attention(query, key, value, sliding_window, segment_ids).astype(query.dtype)
 
     with (
@@ -203,8 +206,9 @@ class NeuronAttentionOpIntegrationTest(absltest.TestCase):
         jax.set_mesh(mesh),
         nn_partitioning.axis_rules(cfg.logical_axis_rules),
     ):
-      flash_loss, flash_grads = jax.jit(jax.value_and_grad(lambda weights: loss(flash_op, weights)))(params)
+      flash_loss, flash_grads = jax.jit(jax.value_and_grad(lambda weights: loss(autoselected_op, weights)))(params)
       dot_loss, dot_grads = jax.jit(jax.value_and_grad(lambda weights: loss(dot_op, weights)))(params)
+    self.assertGreater(len(flash_calls), 0)
     self.assertLess(abs(float(flash_loss - dot_loss)) / abs(float(dot_loss)), 1e-2)
 
     learning_rate = 1e-2

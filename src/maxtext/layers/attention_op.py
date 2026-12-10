@@ -2066,15 +2066,43 @@ class AttentionOp(nnx.Module):
         self.max_logits = nnx.Intermediate(local_max)
       return local_out, local_max, local_sum
 
+    use_neuron_autoselected_flash = False
+    if (
+        self.attention_kernel == "autoselected"
+        and self.config.hardware == "neuron"
+        and model_mode != MODEL_MODE_AUTOREGRESSIVE
+        and length >= 128
+    ):
+      use_neuron_autoselected_flash = (
+          self._neuron_flash_attention_unsupported_reason(
+              query,
+              key,
+              sinks,
+              record_max_logits,
+              bidirectional_mask,
+              cp_size,
+              decoder_segment_ids,
+              decoder_segment_ids_kv,
+          )
+          is None
+      )
+
     # 'vllm_rpa' uses the same dot-attention wrapper but routes to the vLLM
     # ragged paged attention kernel in `Attention.__call__`.
     elif (
         self.attention_kernel == "dot_product"
         or (self.attention_kernel == "autoselected" and model_mode == MODEL_MODE_AUTOREGRESSIVE)
         or (self.attention_kernel == "autoselected" and length < 128)
-        or (self.attention_kernel == "autoselected" and target_hardware == "cpu")
-        # TODO(neuron): route autoselected to NKI flash attention once it is validated on Trainium.
-        or (self.attention_kernel == "autoselected" and self.config.hardware == "neuron")
+        or (
+            self.attention_kernel == "autoselected"
+            and target_hardware == "cpu"
+            and self.config.hardware != "neuron"
+        )
+        or (
+            self.attention_kernel == "autoselected"
+            and self.config.hardware == "neuron"
+            and not use_neuron_autoselected_flash
+        )
         or (self.attention_kernel == "paged")
         or (self.attention_kernel in ("vllm_rpa", "vllm_batched_rpa"))
     ):
@@ -2095,7 +2123,7 @@ class AttentionOp(nnx.Module):
           kv_cache_part=kv_cache_part,
           sequence_load_balanced=sequence_load_balanced,
       )
-    elif self.attention_kernel == "flash" and self.config.hardware == "neuron":
+    elif (self.attention_kernel == "flash" or use_neuron_autoselected_flash) and self.config.hardware == "neuron":
       if model_mode == MODEL_MODE_AUTOREGRESSIVE:
         # The NKI prefill kernel does not handle decode; fall back to dot product like the GPU path.
         return self.apply_attention_dot(
@@ -2108,7 +2136,14 @@ class AttentionOp(nnx.Module):
             record_max_logits=record_max_logits,
         )
       self._validate_neuron_flash_attention(
-          sinks, record_max_logits, bidirectional_mask, cp_size, decoder_segment_ids, decoder_segment_ids_kv
+          query,
+          key,
+          sinks,
+          record_max_logits,
+          bidirectional_mask,
+          cp_size,
+          decoder_segment_ids,
+          decoder_segment_ids_kv,
       )
       return self.neuron_flash_attention(query, key, value, decoder_segment_ids, target_hardware), None, None
     elif self.attention_kernel in ("flash", "autoselected"):
@@ -2377,9 +2412,42 @@ class AttentionOp(nnx.Module):
     return wrap_ragged_attention(query, key, value, lengths, block_size)
 
   def _validate_neuron_flash_attention(
-      self, sinks, record_max_logits, bidirectional_mask, cp_size, decoder_segment_ids, decoder_segment_ids_kv
+      self,
+      query,
+      key,
+      sinks,
+      record_max_logits,
+      bidirectional_mask,
+      cp_size,
+      decoder_segment_ids,
+      decoder_segment_ids_kv,
   ):
     """Rejects features the NKI flash attention wrapper does not implement."""
+    reason = self._neuron_flash_attention_unsupported_reason(
+        query,
+        key,
+        sinks,
+        record_max_logits,
+        bidirectional_mask,
+        cp_size,
+        decoder_segment_ids,
+        decoder_segment_ids_kv,
+    )
+    if reason is not None:
+      raise ValueError(f"attention='flash' on Neuron does not support {reason}; use attention='dot_product'.")
+
+  def _neuron_flash_attention_unsupported_reason(
+      self,
+      query,
+      key,
+      sinks,
+      record_max_logits,
+      bidirectional_mask,
+      cp_size,
+      decoder_segment_ids,
+      decoder_segment_ids_kv,
+  ) -> str | None:
+    """Returns why the current attention call cannot use the NKI flash wrapper."""
     unsupported = {
         "attention sinks": sinks is not None,
         "attn_logits_soft_cap": bool(self.attn_logits_soft_cap),
@@ -2393,7 +2461,10 @@ class AttentionOp(nnx.Module):
     }
     found = [name for name, present in unsupported.items() if present]
     if found:
-      raise ValueError(f"attention='flash' on Neuron does not support {', '.join(found)}; use attention='dot_product'.")
+      return ", ".join(found)
+    query_shape = (query.shape[0], query.shape[2], query.shape[1], query.shape[3])
+    key_shape = (key.shape[0], key.shape[2], key.shape[1], key.shape[3])
+    return neuron_flash_attention_kernel.unsupported_reason(query_shape, key_shape)
 
   def neuron_flash_attention(
       self,

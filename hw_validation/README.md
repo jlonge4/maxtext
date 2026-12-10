@@ -81,6 +81,16 @@ then extended to 100 optimizer steps. Its first-10 average loss was 11.2876, its
 final loss was 11.0952. This is a 1.6% decrease between the opening and closing windows; individual batches ranged
 from 11.3082 to 11.0746.
 
+## Supervised fine-tuning on trn2.48xlarge (2026-12-10)
+
+The same tiny Llama 2 architecture exercised the generic `use_sft=true` training path with the public UltraChat 200K
+`train_sft` split and the public Zephyr tokenizer. The run used packed 256-token sequences, completion-only loss
+masking, and the default 64-way FSDP mesh.
+
+All three optimizer steps completed with finite gradients and loss: 10.8892, 10.8792, and 10.8709. This validates
+conversational formatting, chat-template application, SFT masking, packing, sharding, forward, backward, and optimizer
+execution together. The separate Tunix post-training entry point was not exercised by this run.
+
 ## Flash attention fix (bf5be63)
 
 At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive

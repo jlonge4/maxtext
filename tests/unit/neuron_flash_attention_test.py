@@ -106,8 +106,8 @@ class NeuronFlashAttentionTest(parameterized.TestCase):
       def ref_fn(q, k, v):
         return _reference_attention(q, k, v, sliding_window, segment_ids)
 
-      out = jax.jit(nki_fn, backend="cpu")(q, k, v)
-      grads = jax.jit(jax.grad(lambda *a: loss(nki_fn, *a), argnums=(0, 1, 2)), backend="cpu")(q, k, v)
+      out = jax.jit(nki_fn)(q, k, v)
+      grads = jax.jit(jax.grad(lambda *a: loss(nki_fn, *a), argnums=(0, 1, 2)))(q, k, v)
       ref_out = ref_fn(q, k, v)
       ref_grads = jax.grad(lambda *a: loss(ref_fn, *a), argnums=(0, 1, 2))(q, k, v)
 

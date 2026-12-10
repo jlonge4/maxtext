@@ -47,8 +47,8 @@ has been exercised on Trainium hardware.
 | Real-dataset pre-training | ✅ | Tiny Llama 2 completed unpacked and packed LM1B runs; packed loss decreased over 100 steps |
 | Supervised fine-tuning | ✅ | Packed completion-only UltraChat SFT ran on tiny Llama 2; Tunix entry point not separately validated |
 | Checkpoint save, restore, and resume | ✅ | Tiny Llama 2 saved steps 0–1, then resumed in a fresh process at step 2 and completed through step 3 |
-| Data parallelism | 🟡 | Expected through the generic JAX mesh path; not independently validated |
-| Tensor parallelism | 🟡 | Expected through the generic JAX mesh path; not validated |
+| Data parallelism | ✅ | Pure 64-way data parallelism completed 100 optimizer steps on a tiny Llama 2 |
+| Tensor parallelism | ✅ | Pure 64-way tensor parallelism completed 100 optimizer steps on a one-layer Llama 2 |
 | Pipeline parallelism | 🟡 | Not validated |
 | Multi-node training over EFA | 🟡 | Distributed initialization was added, but no multi-node run has completed |
 | MoE with `jax.lax.ragged_dot` | ✅ | Tiny 8-expert, top-2 Mixtral completed 100 forward/backward optimizer steps |

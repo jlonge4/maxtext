@@ -108,6 +108,20 @@ and no compiler or runtime errors. Loss decreased from 7.420188 to 7.408937; the
 the last-10 average was 7.408950. This validates the Mixtral router, token permutation and unpermutation, grouped
 expert forward and backward through `jax.lax.ragged_dot`, FSDP, and optimizer update together at this tiny scale.
 
+## Data and tensor parallelism on trn2.48xlarge (2026-12-10)
+
+Pure data parallelism used all 64 logical cores with `ici_data_parallelism=64`, every other mesh axis set to 1, and
+the tiny one-layer Llama 2 shape used for checkpoint validation. All 100 optimizer steps completed with finite
+gradients. Loss decreased from 7.414044 to 7.400422; the first-10 average was 7.413797 and the last-10 average was
+7.400446. This independently validates replicated model and optimizer state with cross-replica gradient reduction.
+
+Pure tensor parallelism used all 64 logical cores with `ici_tensor_parallelism=64` and every other mesh axis set to
+1. The one-layer Llama 2 configuration used embedding dimension 4096, 64 query and KV heads of dimension 64, MLP
+dimension 256, vocabulary 1024, and sequence length 128 so every tensor-sharded dimension was divisible by 64. A
+three-step smoke completed first, followed by 100 optimizer steps with finite gradients and no compiler or runtime
+errors. Loss decreased from 7.434055 to 2.820805; the first-10 average was 7.350378 and the last-10 average was
+2.833336. This validates tensor-sharded attention, MLP, logits, forward, backward, collectives, and optimizer update.
+
 ## Flash attention fix (bf5be63)
 
 At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive

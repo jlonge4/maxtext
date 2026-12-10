@@ -150,6 +150,16 @@ A tiny one-layer Llama 2 configuration then completed three forward/backward opt
 with sequence length 128, GQA, bfloat16 activations and weights, and `attention=autoselected`. Loss remained finite
 and decreased from 7.454602 to 7.449308. The complete focused Neuron flash/configuration suite passed 26 tests.
 
+## Qwen3-0.6B on trn2.48xlarge (2026-12-10)
+
+The stock 596-million-parameter Qwen3-0.6B configuration completed 20 forward/backward optimizer steps with 64-way
+FSDP, sequence length 128, bfloat16 activations and weights, and `attention=autoselected`. This exercises Qwen 3's Q/K
+normalization together with the NKI flash-attention path. Loss decreased from 152.141 at step 0 to 112.461 at step 19,
+and each core used approximately 5.15 GB of device memory after parameter initialization.
+
+The reported perplexity overflowed because exponentiating the initially large but finite loss exceeds float32 range;
+the training loss itself remained finite and decreased throughout the run.
+
 ## Flash attention fix (bf5be63)
 
 At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive

@@ -21,8 +21,8 @@ This branch is an experimental port of MaxText to AWS Trainium through the
 initialization for Trainium jobs, and NKI flash attention with a custom backward pass.
 
 The validated scope is single-host pre-training with data, FSDP, tensor, and pipeline parallelism, including dense
-Llama 2 and a tiny Mixtral MoE. It is not yet a feature-parity Trainium backend for all MaxText training and inference
-workloads.
+Llama 2, dense Qwen 3, and a tiny Mixtral MoE. It is not yet a feature-parity Trainium backend for all MaxText training
+and inference workloads.
 
 ## Feature status
 
@@ -53,7 +53,8 @@ has been exercised on Trainium hardware.
 | Pipeline parallelism | ✅ | Two adjacent stages completed 100 optimizer steps; combining two stages with 32-way FSDP needs a topology-aware mixed-axis layout |
 | Multi-node training over EFA | 🟡 | Distributed initialization was added, but no multi-node run has completed |
 | MoE with `jax.lax.ragged_dot` | ✅ | Tiny 8-expert, top-2 Mixtral completed 100 forward/backward optimizer steps |
-| Additional model families | 🟡 | Llama 2 and a tiny Mixtral configuration were validated; broader coverage is pending |
+| Dense Qwen 3 | ✅ | Qwen3-0.6B completed 20 optimizer steps with 64-way FSDP and autoselected NKI flash attention |
+| Other model families | 🟡 | Llama 2, Qwen 3, and a tiny Mixtral configuration were validated; broader coverage is pending |
 | Clean-venv installation | 🟡 | Documented, but validation reused a Neuron container environment |
 | `attention=autoselected` using NKI flash | ✅ | Supported prefill shapes select NKI flash; decode and unsupported configurations fall back to dot product |
 | Chunked prefill | ❌ | Not supported by the NKI flash-attention integration |
@@ -79,6 +80,7 @@ The current validation used:
 - Real LM1B text with GPT-2 tokenization, both unpacked and packed.
 - 4-way and 64-way FSDP, pure 64-way data parallelism, pure 64-way tensor parallelism, and pure two-stage pipeline parallelism.
 - Dot-product and NKI flash attention.
+- Qwen3-0.6B with Q/K normalization and autoselected NKI flash attention.
 - An 8-expert, top-2 tiny Mixtral using the portable `jax.lax.ragged_dot` MoE path.
 
 The Llama 2 7B runs completed 20 optimizer steps with each attention implementation. A separate tiny Llama 2 run

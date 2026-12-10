@@ -20,8 +20,8 @@
 > [jax-neuronx](https://awsdocs-neuron.readthedocs-hosted.com/) PJRT plugin. Config and distributed initialization are
 > covered by CPU unit tests, and NKI flash-attention outputs and gradients are tested in the CPU simulator. Dense
 > llama2-7b pre-training has been run end to end on a trn2.48xlarge with `attention=dot_product` and
-> `attention=flash`; a tiny Mixtral MoE has also completed forward/backward training through the portable
-> `jax.lax.ragged_dot` path ([results](../../hw_validation/README.md)).
+> `attention=flash`; Qwen3-0.6B and a tiny Mixtral MoE have also completed forward/backward training
+> ([results](../../hw_validation/README.md)).
 
 ## Feature status
 
@@ -52,7 +52,8 @@ has been exercised on Trainium hardware.
 | Pipeline parallelism | ✅ | Two adjacent stages completed 100 optimizer steps; combining two stages with 32-way FSDP needs a topology-aware mixed-axis layout |
 | Multi-node training over EFA | 🟡 | Distributed initialization was added, but no multi-node run has completed |
 | MoE with `jax.lax.ragged_dot` | ✅ | Tiny 8-expert, top-2 Mixtral completed 100 forward/backward optimizer steps |
-| Additional model families | 🟡 | Llama 2 and a tiny Mixtral configuration were validated; broader coverage is pending |
+| Dense Qwen 3 | ✅ | Qwen3-0.6B completed 20 optimizer steps with 64-way FSDP and autoselected NKI flash attention |
+| Other model families | 🟡 | Llama 2, Qwen 3, and a tiny Mixtral configuration were validated; broader coverage is pending |
 | Clean-venv installation | 🟡 | Documented, but validation reused a Neuron container environment |
 | `attention=autoselected` using NKI flash | ✅ | Supported prefill shapes select NKI flash; decode and unsupported configurations fall back to dot product |
 | Chunked prefill | ❌ | Not supported by the NKI flash-attention integration |

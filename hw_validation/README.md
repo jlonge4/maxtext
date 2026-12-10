@@ -122,6 +122,23 @@ three-step smoke completed first, followed by 100 optimizer steps with finite gr
 errors. Loss decreased from 7.434055 to 2.820805; the first-10 average was 7.350378 and the last-10 average was
 2.833336. This validates tensor-sharded attention, MLP, logits, forward, backward, collectives, and optimizer update.
 
+## Pipeline parallelism on trn2.48xlarge (2026-12-10)
+
+Pure pipeline parallelism used two adjacent logical cores with two stages, one decoder layer per stage, two
+microbatches, and every other mesh axis set to 1. The tiny Llama 2 configuration used embedding dimension 128, two
+query and KV heads of dimension 64, MLP dimension 256, vocabulary 1024, and sequence length 128.
+
+The initial run exposed two Neuron-specific issues. The default logical mesh paired stage devices too far apart for
+the runtime collective topology, and the vmapped per-stage input selection lowered to a `gather` that accessed memory
+out of bounds. Commits `fc4b467cd` and `16be22ffd` place pipeline peers on adjacent devices and perform the selection
+as a shard-local dynamic slice. Focused tests cover the physical stage layout plus output and gradient parity for the
+replacement selection.
+
+After the fixes, all 100 forward/backward optimizer steps completed with finite gradients and no compiler or runtime
+errors. Loss decreased from 7.366582 to 7.097348. A mixed two-stage, 32-way FSDP mesh still fails because making stage
+peers adjacent leaves the FSDP replica groups as unsupported interleaved core sets; mixed-axis pipeline layouts need a
+more general topology-aware mesh mapper.
+
 ## Flash attention fix (bf5be63)
 
 At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive

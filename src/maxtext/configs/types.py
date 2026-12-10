@@ -7801,6 +7801,25 @@ class MaxTextConfig(
     if self.num_experts > 1 and self.megablox:
       unsupported.append("megablox=True with num_experts > 1")
 
+    if self.ici_pipeline_parallelism > 1:
+      mixed_pipeline_fields = (
+          "ici_data_parallelism",
+          "ici_diloco_parallelism",
+          "ici_expert_parallelism",
+          "ici_fsdp_parallelism",
+          "ici_fsdp_transpose_parallelism",
+          "ici_sequence_parallelism",
+          "ici_tensor_parallelism",
+          "ici_tensor_sequence_parallelism",
+      )
+      enabled_mixed_parallelism = [
+          f"{field_name}={getattr(self, field_name)}"
+          for field_name in mixed_pipeline_fields
+          if getattr(self, field_name) != 1
+      ]
+      if enabled_mixed_parallelism:
+        unsupported.append("pipeline parallelism combined with " + ", ".join(enabled_mixed_parallelism))
+
     context_parallel_fields = (
         "dcn_context_parallelism",
         "dcn_context_usp_ulysses_parallelism",

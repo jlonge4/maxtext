@@ -53,6 +53,10 @@ class NeuronConfigTest(parameterized.TestCase):
     )
     self.assertEqual(cfg.attention, "flash")
 
+  def test_supported_pipeline_config_parses(self):
+    cfg = self._init(ici_pipeline_parallelism=2, ici_fsdp_parallelism=1, num_pipeline_microbatches=2)
+    self.assertEqual(cfg.ici_pipeline_parallelism, 2)
+
   @parameterized.named_parameters(
       (
           "flash_sequence_length",
@@ -73,6 +77,11 @@ class NeuronConfigTest(parameterized.TestCase):
           "context_parallelism",
           {"ici_context_parallelism": 2},
           "ici_context_parallelism=2",
+      ),
+      (
+          "mixed_pipeline_fsdp",
+          {"ici_pipeline_parallelism": 2, "ici_fsdp_parallelism": 2, "num_pipeline_microbatches": 2},
+          "pipeline parallelism combined with ici_fsdp_parallelism=2",
       ),
       ("vllm_attention", {"attention": "vllm_rpa"}, "attention='vllm_rpa'"),
       ("qwix", {"use_qwix_quantization": True}, "use_qwix_quantization=True"),

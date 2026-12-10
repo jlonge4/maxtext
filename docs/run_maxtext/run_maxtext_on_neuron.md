@@ -49,7 +49,7 @@ has been exercised on Trainium hardware.
 | Checkpoint save, restore, and resume | ✅ | Tiny Llama 2 saved steps 0–1, then resumed in a fresh process at step 2 and completed through step 3 |
 | Data parallelism | ✅ | Pure 64-way data parallelism completed 100 optimizer steps on a tiny Llama 2 |
 | Tensor parallelism | ✅ | Pure 64-way tensor parallelism completed 100 optimizer steps on a one-layer Llama 2 |
-| Pipeline parallelism | 🟡 | Not validated |
+| Pipeline parallelism | ✅ | Two adjacent stages completed 100 optimizer steps; combining two stages with 32-way FSDP needs a topology-aware mixed-axis layout |
 | Multi-node training over EFA | 🟡 | Distributed initialization was added, but no multi-node run has completed |
 | MoE with `jax.lax.ragged_dot` | ✅ | Tiny 8-expert, top-2 Mixtral completed 100 forward/backward optimizer steps |
 | Additional model families | 🟡 | Llama 2 and a tiny Mixtral configuration were validated; broader coverage is pending |

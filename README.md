@@ -20,8 +20,9 @@ This branch is an experimental port of MaxText to AWS Trainium through the
 [jax-neuronx](https://awsdocs-neuron.readthedocs-hosted.com/) PJRT plugin. It adds `hardware=neuron`, distributed
 initialization for Trainium jobs, and NKI flash attention with a custom backward pass.
 
-The validated scope is single-host pre-training with FSDP, including dense Llama 2 and a tiny Mixtral MoE. It is not
-yet a feature-parity Trainium backend for all MaxText training and inference workloads.
+The validated scope is single-host pre-training with data, FSDP, tensor, and pipeline parallelism, including dense
+Llama 2 and a tiny Mixtral MoE. It is not yet a feature-parity Trainium backend for all MaxText training and inference
+workloads.
 
 ## Feature status
 
@@ -49,7 +50,7 @@ has been exercised on Trainium hardware.
 | Checkpoint save, restore, and resume | ✅ | Tiny Llama 2 saved steps 0–1, then resumed in a fresh process at step 2 and completed through step 3 |
 | Data parallelism | ✅ | Pure 64-way data parallelism completed 100 optimizer steps on a tiny Llama 2 |
 | Tensor parallelism | ✅ | Pure 64-way tensor parallelism completed 100 optimizer steps on a one-layer Llama 2 |
-| Pipeline parallelism | 🟡 | Not validated |
+| Pipeline parallelism | ✅ | Two adjacent stages completed 100 optimizer steps; combining two stages with 32-way FSDP needs a topology-aware mixed-axis layout |
 | Multi-node training over EFA | 🟡 | Distributed initialization was added, but no multi-node run has completed |
 | MoE with `jax.lax.ragged_dot` | ✅ | Tiny 8-expert, top-2 Mixtral completed 100 forward/backward optimizer steps |
 | Additional model families | 🟡 | Llama 2 and a tiny Mixtral configuration were validated; broader coverage is pending |
@@ -76,7 +77,7 @@ The current validation used:
 - A trn2.48xlarge with 64 logical Neuron cores for Llama 2 7B training.
 - Synthetic input data and sequence lengths up to 2048.
 - Real LM1B text with GPT-2 tokenization, both unpacked and packed.
-- 4-way and 64-way FSDP, pure 64-way data parallelism, and pure 64-way tensor parallelism.
+- 4-way and 64-way FSDP, pure 64-way data parallelism, pure 64-way tensor parallelism, and pure two-stage pipeline parallelism.
 - Dot-product and NKI flash attention.
 - An 8-expert, top-2 tiny Mixtral using the portable `jax.lax.ragged_dot` MoE path.
 

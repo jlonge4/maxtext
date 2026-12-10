@@ -328,9 +328,8 @@ def _sort_activations(
   """Sort activations by `sort_indices`.
 
   If `use_custom_vjp=True`, then we use a custom backward pass that
-  reverses the sort order. Specifically, this unsort operation is simply a sort
-  with `jnp.argsort(sort_indices)` as the sort indices. This is only needed in
-  the case where the compiler generates a less efficient backward pass op.
+  reverses the sort order with an inverse-permutation scatter. This is only
+  needed when the compiler generates a less efficient backward pass op.
 
   Note that `use_custom_vjp=True` assumes that `sort_indices` is a permutation
   of `jnp.arange(inputs.shape[0])`.
@@ -349,6 +348,24 @@ def _sort_activations(
     if use_custom_vjp:
       return _sort_activations_custom(inputs, sort_indices)
     return inputs[sort_indices, ...]
+
+
+def _stable_routing_argsort(values: jax.Array, hardware: str, num_sort_bins: int) -> jax.Array:
+  """Returns a stable ascending permutation for integer MoE routing bins."""
+  if hardware == "neuron":
+    # The Neuron compiler does not lower XLA Sort for this path, while its TopK
+    # implementation accepts float16. Expert IDs remain exact through 2048,
+    # and TopK resolves equal values by lower input index, matching stable
+    # argsort.
+    if num_sort_bins > 2048:
+      raise ValueError("Neuron MoE routing supports at most 2048 sort bins.")
+    return jax.lax.top_k(-values.astype(jnp.float16), values.size)[1]
+  return jnp.argsort(values, stable=True)
+
+
+def _invert_permutation(indices: jax.Array) -> jax.Array:
+  """Inverts a one-dimensional permutation without lowering an XLA Sort."""
+  return jnp.zeros_like(indices).at[indices].set(jnp.arange(indices.size, dtype=indices.dtype))
 
 
 def _route_activations(inputs: jax.Array, selected_experts: jax.Array) -> jax.Array:
@@ -375,7 +392,7 @@ def _sort_activations_custom_fwd(inputs: jax.Array, sort_indices: jax.Array) -> 
 def _sort_activations_custom_bwd(residuals: jax.Array, grads: jax.Array) -> tuple[jax.Array, None]:
   """Backward pass of the custom vjp for `_sort_activations()`."""
   sort_indices = residuals
-  return _sort_activations_custom(grads, jnp.argsort(sort_indices)), None
+  return _sort_activations_custom(grads, _invert_permutation(sort_indices)), None
 
 
 _sort_activations_custom.defvjp(_sort_activations_custom_fwd, _sort_activations_custom_bwd)
@@ -3465,7 +3482,9 @@ class RoutedMoE(nnx.Module):
           if _save_packed_routing_maps(self.config):
             sorted_selected_experts = adc.checkpoint_name(sorted_selected_experts, MOE_PACKED_ROUTING_MAPS)
       else:
-        sorted_selected_experts = jnp.argsort(flatten_selected_experts_safe)
+        sorted_selected_experts = _stable_routing_argsort(
+            flatten_selected_experts_safe, self.config.hardware, num_sort_bins
+        )
         if _save_packed_routing_maps(self.config):
           # Forced routing, or more than 2**20 route slots / 2**11 sort bins for the packed key.
           sorted_selected_experts = adc.checkpoint_name(sorted_selected_experts, MOE_PACKED_ROUTING_MAPS)
@@ -3684,7 +3703,7 @@ class RoutedMoE(nnx.Module):
         reshaped_weights = jnp.reshape(weights, (-1, self.num_experts_per_tok))
         reshaped_weights = reshaped_weights.T
         revert_indices = jnp.reshape(
-            jnp.argsort(sorted_selected_experts),
+            _invert_permutation(sorted_selected_experts),
             (-1, self.num_experts_per_tok),
         ).T.reshape(-1)
         unsort_intermediate = _sort_activations(
@@ -3700,7 +3719,7 @@ class RoutedMoE(nnx.Module):
       else:
         unsort_intermediate = _sort_activations(
             intermediate,
-            jnp.argsort(sorted_selected_experts),
+            _invert_permutation(sorted_selected_experts),
             use_custom_sort_vjp,
         )
         reshaped_weights = jnp.reshape(weights, (-1, self.num_experts_per_tok))

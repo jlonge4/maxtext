@@ -16,13 +16,20 @@
 
 import importlib.util
 import os
+from unittest import mock
 
 import jax
 import jax.numpy as jnp
+from jax.sharding import Mesh
 import numpy as np
 from absl.testing import absltest, parameterized
+from flax.linen import partitioning as nn_partitioning
 
+from maxtext.common.common_types import MODEL_MODE_TRAIN
+from maxtext.configs import pyconfig
 from maxtext.kernels.neuron import flash_attention as neuron_flash
+from maxtext.layers.attention_op import AttentionOp
+from tests.utils.test_helpers import get_test_config_path
 
 _HAS_NKI = all(importlib.util.find_spec(m) is not None for m in ("nki", "nkilib_src"))
 
@@ -58,7 +65,17 @@ class NeuronFlashAttentionTest(parameterized.TestCase):
       ("packed_gqa_f32", 4, 2, 256, 64, jnp.float32, 0, True, 1e-2),
       ("packed_sliding_window_bf16", 2, 2, 256, 64, jnp.bfloat16, 32, True, 2e-2),
   )
-  def test_matches_reference(self, num_q_heads, num_kv_heads, seq, head_dim, dtype, sliding_window, packed, rtol):
+  def test_matches_reference(
+      self,
+      num_q_heads,
+      num_kv_heads,
+      seq,
+      head_dim,
+      dtype,
+      sliding_window,
+      packed,
+      rtol,
+  ):
     keys = jax.random.split(jax.random.key(0), 4)
     q = (jax.random.normal(keys[0], (2, num_q_heads, seq, head_dim)) * head_dim**-0.5).astype(dtype)
     k = jax.random.normal(keys[1], (2, num_kv_heads, seq, head_dim)).astype(dtype)
@@ -69,7 +86,11 @@ class NeuronFlashAttentionTest(parameterized.TestCase):
       # Example 0: segments of 100, 60 and 96 tokens. Example 1: one 200-token segment, then padding (id 0).
       segment_ids = jnp.stack(
           [
-              jnp.repeat(jnp.array([1, 2, 3]), jnp.array([100, 60, 96]), total_repeat_length=seq),
+              jnp.repeat(
+                  jnp.array([1, 2, 3]),
+                  jnp.array([100, 60, 96]),
+                  total_repeat_length=seq,
+              ),
               jnp.where(jnp.arange(seq) < 200, 1, 0),
           ]
       )
@@ -98,7 +119,129 @@ class NeuronFlashAttentionTest(parameterized.TestCase):
       self.assertLess(rel(grad, ref_grad.astype(jnp.float32)), rtol, name)
 
 
+class NeuronAttentionOpIntegrationTest(absltest.TestCase):
+
+  def test_training_step_routes_neuron_flash_and_matches_dot_product(self):
+    seq, emb_dim, num_q_heads, num_kv_heads, head_dim = 128, 128, 2, 1, 64
+    cfg = pyconfig.initialize(
+        ["", get_test_config_path()],
+        run_name="neuron_attention_op_test",
+        base_output_directory="/tmp/neuron_attention_op_test",
+        enable_checkpointing=False,
+        skip_jax_distributed_system=True,
+        hardware="neuron",
+        attention="flash",
+        dataset_type="synthetic",
+        per_device_batch_size=1,
+        max_target_length=seq,
+        base_emb_dim=emb_dim,
+        base_mlp_dim=256,
+        base_num_decoder_layers=1,
+        base_num_query_heads=num_q_heads,
+        base_num_kv_heads=num_kv_heads,
+        head_dim=head_dim,
+        vocab_size=256,
+        megablox=False,
+        dtype="float32",
+        weight_dtype="float32",
+    )
+    devices_array = np.asarray(jax.devices()[:1], dtype=object).reshape((1,) * len(cfg.mesh_axes))
+    mesh = Mesh(devices_array, cfg.mesh_axes)
+    op_kwargs = {
+        "config": cfg,
+        "mesh": mesh,
+        "max_target_length": seq,
+        "num_query_heads": num_q_heads,
+        "num_kv_heads": num_kv_heads,
+        "dtype": jnp.float32,
+    }
+    flash_op = AttentionOp(attention_kernel="flash", **op_kwargs)
+    dot_op = AttentionOp(attention_kernel="dot_product", **op_kwargs)
+
+    keys = jax.random.split(jax.random.key(1), 5)
+    inputs = jax.random.normal(keys[0], (1, seq, emb_dim), dtype=jnp.float32)
+    target = jax.random.normal(keys[1], (1, seq, num_q_heads, head_dim), dtype=jnp.float32)
+    params = {
+        "q": jax.random.normal(keys[2], (emb_dim, num_q_heads * head_dim), dtype=jnp.float32) / emb_dim**0.5,
+        "k": jax.random.normal(keys[3], (emb_dim, num_kv_heads * head_dim), dtype=jnp.float32) / emb_dim**0.5,
+        "v": jax.random.normal(keys[4], (emb_dim, num_kv_heads * head_dim), dtype=jnp.float32) / emb_dim**0.5,
+    }
+    segment_ids = jnp.concatenate(
+        [
+            jnp.ones((1, seq // 2), dtype=jnp.int32),
+            jnp.full((1, seq // 2), 2, dtype=jnp.int32),
+        ],
+        axis=1,
+    )
+
+    def loss(op, weights):
+      query = jnp.einsum("bse,eh->bsh", inputs, weights["q"]).reshape(1, seq, num_q_heads, head_dim)
+      query = query * head_dim**-0.5
+      key = jnp.einsum("bse,eh->bsh", inputs, weights["k"]).reshape(1, seq, num_kv_heads, head_dim)
+      value = jnp.einsum("bse,eh->bsh", inputs, weights["v"]).reshape(1, seq, num_kv_heads, head_dim)
+      output, _, exponentials_sum = op.apply_attention(
+          query,
+          key,
+          value,
+          decoder_segment_ids=segment_ids,
+          segment_positions=None,
+          lengths=None,
+          model_mode=MODEL_MODE_TRAIN,
+      )
+      if exponentials_sum is not None:
+        output = output / exponentials_sum
+      return jnp.mean(jnp.square(output - target))
+
+    def cpu_flash_attention(query, key, value, segment_ids, sliding_window, simulate):
+      del simulate
+      return _reference_attention(query, key, value, sliding_window, segment_ids).astype(query.dtype)
+
+    with (
+        mock.patch.object(neuron_flash, "flash_attention", new=cpu_flash_attention),
+        jax.set_mesh(mesh),
+        nn_partitioning.axis_rules(cfg.logical_axis_rules),
+    ):
+      flash_loss, flash_grads = jax.jit(jax.value_and_grad(lambda weights: loss(flash_op, weights)))(params)
+      dot_loss, dot_grads = jax.jit(jax.value_and_grad(lambda weights: loss(dot_op, weights)))(params)
+    self.assertLess(abs(float(flash_loss - dot_loss)) / abs(float(dot_loss)), 1e-2)
+
+    learning_rate = 1e-2
+    flash_updated = jax.tree.map(lambda weight, grad: weight - learning_rate * grad, params, flash_grads)
+    dot_updated = jax.tree.map(lambda weight, grad: weight - learning_rate * grad, params, dot_grads)
+    for name in params:
+      relative_error = jnp.linalg.norm(flash_updated[name] - dot_updated[name]) / jnp.linalg.norm(dot_updated[name])
+      self.assertLess(float(relative_error), 1e-2, name)
+
+
 class NeuronFlashAttentionShapeTest(absltest.TestCase):
+
+  def test_positional_kernel_args_preserve_signature_order_and_defaults(self):
+    def kernel(
+        query,
+        key,
+        value,
+        bound_min=None,
+        bound_max=None,
+        scale=1.0,
+        causal_mask=False,
+    ):
+      del query, key, value, bound_min, bound_max, scale, causal_mask
+
+    query, key, value, bound_max = object(), object(), object(), object()
+    positional = neuron_flash.positional_kernel_args(
+        kernel,
+        (query, key, value),
+        {"bound_max": bound_max},
+        {"scale": 0.5, "causal_mask": True},
+    )
+    self.assertEqual(positional, [query, key, value, None, bound_max, 0.5, True])
+
+  def test_positional_kernel_args_reject_missing_required_argument(self):
+    def kernel(query, key, value):
+      del query, key, value
+
+    with self.assertRaisesRegex(TypeError, "Missing required NKI kernel argument 'key'"):
+      neuron_flash.positional_kernel_args(kernel, (object(),), {"value": object()}, {})
 
   def test_segment_bounds(self):
     start, end = neuron_flash.segment_bounds(jnp.array([[1, 1, 2, 2, 2, 3, 3, 0]]))
@@ -107,11 +250,24 @@ class NeuronFlashAttentionShapeTest(absltest.TestCase):
 
   def test_unsupported_shapes(self):
     self.assertIsNone(neuron_flash.unsupported_reason((1, 8, 256, 128), (1, 2, 256, 128)))
-    self.assertIn("multiple of 128", neuron_flash.unsupported_reason((1, 8, 200, 128), (1, 8, 200, 128)) or "")
-    self.assertIn("head_dim", neuron_flash.unsupported_reason((1, 8, 256, 256), (1, 8, 256, 256)) or "")
-    self.assertIn("lengths must match", neuron_flash.unsupported_reason((1, 8, 128, 64), (1, 8, 256, 64)) or "")
+    self.assertIn(
+        "multiple of 128",
+        neuron_flash.unsupported_reason((1, 8, 200, 128), (1, 8, 200, 128)) or "",
+    )
+    self.assertIn(
+        "head_dim",
+        neuron_flash.unsupported_reason((1, 8, 256, 256), (1, 8, 256, 256)) or "",
+    )
+    self.assertIn(
+        "lengths must match",
+        neuron_flash.unsupported_reason((1, 8, 128, 64), (1, 8, 256, 64)) or "",
+    )
     with self.assertRaisesRegex(ValueError, "multiple of 128"):
-      neuron_flash.flash_attention(np.zeros((1, 1, 100, 64)), np.zeros((1, 1, 100, 64)), np.zeros((1, 1, 100, 64)))
+      neuron_flash.flash_attention(
+          np.zeros((1, 1, 100, 64)),
+          np.zeros((1, 1, 100, 64)),
+          np.zeros((1, 1, 100, 64)),
+      )
 
 
 if __name__ == "__main__":

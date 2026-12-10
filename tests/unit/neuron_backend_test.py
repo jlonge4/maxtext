@@ -18,15 +18,15 @@ import os
 from typing import Any, ClassVar
 from unittest import mock
 
-from absl.testing import absltest
+from absl.testing import absltest, parameterized
 
 from maxtext.configs import pyconfig
 from maxtext.utils import max_utils
 from tests.utils.test_helpers import get_test_config_path
 
 
-class NeuronConfigTest(absltest.TestCase):
-  """Tests that hardware='neuron' parses and disables TPU-only kernels."""
+class NeuronConfigTest(parameterized.TestCase):
+  """Tests the fail-fast configuration contract for hardware='neuron'."""
 
   def _init(self, **kw):
     base_kw: dict[str, Any] = {
@@ -43,10 +43,49 @@ class NeuronConfigTest(absltest.TestCase):
     cfg = self._init()
     self.assertEqual(cfg.hardware, "neuron")
 
-  def test_tpu_gmm_kernels_disabled(self):
-    cfg = self._init(megablox=True, use_tokamax_gmm=True)
-    self.assertFalse(cfg.megablox)
-    self.assertFalse(cfg.use_tokamax_gmm)
+  def test_supported_flash_config_parses(self):
+    cfg = self._init(
+        attention="flash",
+        max_target_length=128,
+        base_num_query_heads=4,
+        base_num_kv_heads=2,
+        head_dim=64,
+    )
+    self.assertEqual(cfg.attention, "flash")
+
+  @parameterized.named_parameters(
+      (
+          "flash_sequence_length",
+          {"attention": "flash", "max_target_length": 200},
+          "multiple of 128",
+      ),
+      (
+          "flash_attention_type",
+          {"attention": "flash", "attention_type": "full"},
+          "attention_type='full'",
+      ),
+      (
+          "ragged_attention",
+          {"use_ragged_attention": True},
+          "use_ragged_attention=True",
+      ),
+      (
+          "context_parallelism",
+          {"ici_context_parallelism": 2},
+          "ici_context_parallelism=2",
+      ),
+      ("vllm_attention", {"attention": "vllm_rpa"}, "attention='vllm_rpa'"),
+      ("qwix", {"use_qwix_quantization": True}, "use_qwix_quantization=True"),
+      ("tokamax_gmm", {"use_tokamax_gmm": True}, "use_tokamax_gmm=True"),
+      (
+          "megablox_moe",
+          {"num_experts": 2, "megablox": True},
+          "megablox=True with num_experts > 1",
+      ),
+  )
+  def test_unsupported_config_fails_fast(self, overrides, expected):
+    with self.assertRaisesRegex(ValueError, expected):
+      self._init(**overrides)
 
 
 class NeuronDistributedInitTest(absltest.TestCase):
@@ -62,14 +101,22 @@ class NeuronDistributedInitTest(absltest.TestCase):
 
   @mock.patch.dict(
       os.environ,
-      {"JAX_COORDINATOR_IP": "10.0.0.1", "JAX_COORDINATOR_PORT": "1234", "NNODES": "4", "NODE_RANK": "2"},
+      {
+          "JAX_COORDINATOR_IP": "10.0.0.1",
+          "JAX_COORDINATOR_PORT": "1234",
+          "NNODES": "4",
+          "NODE_RANK": "2",
+      },
       clear=True,
   )
   @mock.patch("jax.distributed.initialize")
   def test_explicit_coordinator(self, init):
     max_utils.initialize_jax_for_neuron(self._RAW_KEYS)
     init.assert_called_once_with(
-        coordinator_address="10.0.0.1:1234", num_processes=4, process_id=2, initialization_timeout=300
+        coordinator_address="10.0.0.1:1234",
+        num_processes=4,
+        process_id=2,
+        initialization_timeout=300,
     )
 
   @mock.patch.dict(os.environ, {"SLURM_NTASKS": "8"}, clear=True)

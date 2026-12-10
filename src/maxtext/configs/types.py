@@ -7774,6 +7774,72 @@ class MaxTextConfig(
           " differentiates LoRAParam adapters only, which has not been verified with gather_scanned_kernels_once."
       )
 
+  def _validate_neuron_backend(self) -> None:
+    """Rejects configurations outside the currently validated AWS Neuron backend contract."""
+    if self.hardware != "neuron":
+      return
+
+    unsupported = []
+    if self.use_m3_model:
+      unsupported.append("use_m3_model=True")
+    if self.attention not in ("autoselected", "dot_product", "flash"):
+      unsupported.append(f"attention={self.attention!r}")
+    if self.use_ragged_attention:
+      unsupported.append("use_ragged_attention=True")
+    if self.use_chunked_prefill:
+      unsupported.append("use_chunked_prefill=True")
+    if self.quantization not in (None, QuantizationType.NONE):
+      unsupported.append(f"quantization={self.quantization.value!r}")
+    if self.use_qwix_quantization:
+      unsupported.append("use_qwix_quantization=True")
+    if self.quantize_kvcache:
+      unsupported.append("quantize_kvcache=True")
+    if is_fp8_dtype(self.weight_dtype):
+      unsupported.append(f"weight_dtype={self.weight_dtype.value!r}")
+    if self.use_tokamax_gmm:
+      unsupported.append("use_tokamax_gmm=True")
+    if self.num_experts > 1 and self.megablox:
+      unsupported.append("megablox=True with num_experts > 1")
+
+    context_parallel_fields = (
+        "dcn_context_parallelism",
+        "dcn_context_usp_ulysses_parallelism",
+        "dcn_context_autoregressive_parallelism",
+        "ici_context_parallelism",
+        "ici_context_usp_ulysses_parallelism",
+        "ici_context_autoregressive_parallelism",
+    )
+    enabled_context_parallelism = [
+        f"{field_name}={getattr(self, field_name)}"
+        for field_name in context_parallel_fields
+        if getattr(self, field_name) != 1
+    ]
+    unsupported.extend(enabled_context_parallelism)
+
+    if self.attention == "flash":
+      if self.attention_type not in (AttentionType.GLOBAL.value, AttentionType.LOCAL_SLIDING.value):
+        unsupported.append(f"attention_type={self.attention_type!r} with attention='flash'")
+      if self.max_target_length % 128:
+        unsupported.append(
+            f"max_target_length={self.max_target_length} with attention='flash' (must be a multiple of 128)"
+        )
+      if self.head_dim > 128:
+        unsupported.append(f"head_dim={self.head_dim} with attention='flash' (must be at most 128)")
+      if self.num_query_heads % self.num_kv_heads:
+        unsupported.append(
+            f"num_query_heads={self.num_query_heads} with num_kv_heads={self.num_kv_heads} "
+            "and attention='flash' (query heads must be divisible by KV heads)"
+        )
+      if self.attention_sink:
+        unsupported.append("attention_sink=True with attention='flash'")
+      if self.attn_logits_soft_cap:
+        unsupported.append(f"attn_logits_soft_cap={self.attn_logits_soft_cap} with attention='flash'")
+      if self.use_qk_clip:
+        unsupported.append("use_qk_clip=True with attention='flash'")
+
+    if unsupported:
+      raise ValueError("hardware='neuron' does not support: " + "; ".join(unsupported) + ".")
+
   @model_validator(mode="after")
   def set_derived_and_validate_values(self) -> "MaxTextConfig":
     """
@@ -8040,6 +8106,8 @@ class MaxTextConfig(
     self.moe_mlp_dim = (2**mlp_dim_scale) * self.base_moe_mlp_dim
     self.num_decoder_layers = (2**layer_scale) * self.base_num_decoder_layers
 
+    self._validate_neuron_backend()
+
     # Validate selective weight sparsity
     _validate_weight_sparsity(self)
 
@@ -8085,11 +8153,6 @@ class MaxTextConfig(
     # Megablox Pallas Mosaic kernels are TPU-specific; automatically fall back to jax.lax.ragged_dot on CPU.
     if self.hardware == "cpu" and self.megablox:
       self.megablox = False
-    # Megablox and Tokamax GMM are TPU Pallas kernels; on AWS Neuron (Trainium) fall back to jax.lax.ragged_dot.
-    if self.hardware == "neuron":
-      self.megablox = False
-      self.use_tokamax_gmm = False
-
     # Check for AQT deprecation warning
     if self.quantization and not self.use_qwix_quantization:
       if self.quantization not in (

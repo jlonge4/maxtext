@@ -27,6 +27,7 @@ sequences are supported by turning segment ids into per-token key bounds.
 import functools
 import inspect
 import threading
+from collections.abc import Callable
 
 import jax
 import jax.numpy as jnp
@@ -61,7 +62,11 @@ def segment_bounds(segment_ids):
   boundary = segment_ids[:, 1:] != segment_ids[:, :-1]
   edge = jnp.ones_like(segment_ids[:, :1], dtype=bool)
   start = jax.lax.cummax(jnp.where(jnp.concatenate([edge, boundary], axis=1), pos, 0), axis=1)
-  end = jax.lax.cummin(jnp.where(jnp.concatenate([boundary, edge], axis=1), pos + 1, seq), axis=1, reverse=True)
+  end = jax.lax.cummin(
+      jnp.where(jnp.concatenate([boundary, edge], axis=1), pos + 1, seq),
+      axis=1,
+      reverse=True,
+  )
   return start.astype(jnp.float32), end.astype(jnp.float32)
 
 
@@ -70,6 +75,27 @@ def _kernels():
   from nkilib_src.nkilib.core.attention import attention_bwd, attention_cte
 
   return attention_cte.attention_cte, attention_bwd.attention_bwd
+
+
+def positional_kernel_args(
+    kernel: Callable,
+    args: tuple[object, ...],
+    array_kwargs: dict[str, object],
+    static_kwargs: dict[str, object],
+) -> list[object]:
+  """Binds provided kernel arguments into the positional order required by NKI's JAX frontend."""
+  parameters = list(inspect.signature(kernel).parameters.values())
+  given = dict(zip((parameter.name for parameter in parameters), args)) | array_kwargs | static_kwargs
+  last = max(i for i, parameter in enumerate(parameters) if parameter.name in given)
+  positional = []
+  for parameter in parameters[: last + 1]:
+    if parameter.name in given:
+      positional.append(given[parameter.name])
+    elif parameter.default is not inspect.Parameter.empty:
+      positional.append(parameter.default)
+    else:
+      raise TypeError(f"Missing required NKI kernel argument {parameter.name!r} before the last provided argument.")
+  return positional
 
 
 def _call(kernel, out_shapes, args, array_kwargs, *, simulate: bool, **static_kwargs):
@@ -81,10 +107,7 @@ def _call(kernel, out_shapes, args, array_kwargs, *, simulate: bool, **static_kw
     # nki's JAX frontend only forwards positional arrays to the custom call; an array passed by
     # keyword becomes a primitive parameter, which fails to hash under tracing. So pass every
     # argument positionally, in the kernel's signature order, up to the last one given.
-    given = dict(zip(inspect.signature(kernel).parameters, args)) | array_kwargs | static_kwargs
-    params = list(inspect.signature(kernel).parameters.values())
-    last = max(i for i, p in enumerate(params) if p.name in given)
-    positional = [given.get(p.name, p.default) for p in params[: last + 1]]
+    positional = positional_kernel_args(kernel, args, array_kwargs, static_kwargs)
     outs = kernel(*positional)
     return tuple(outs) if isinstance(outs, (tuple, list)) else (outs,)
 
@@ -119,7 +142,11 @@ def _forward(q, k, v, bound_min, bound_max, sliding_window, simulate):
   stats = jax.ShapeDtypeStruct((batch * num_q_heads, _Q_GROUP, num_groups), jnp.float32)
   out, neg_max, sum_recip = _call(
       attention_cte,
-      (jax.ShapeDtypeStruct((batch * num_q_heads, seq, head_dim), q.dtype), stats, stats),
+      (
+          jax.ShapeDtypeStruct((batch * num_q_heads, seq, head_dim), q.dtype),
+          stats,
+          stats,
+      ),
       (
           q.reshape(batch * num_q_heads, seq, head_dim),
           jnp.swapaxes(k.reshape(batch * num_kv_heads, seq, head_dim), 1, 2),

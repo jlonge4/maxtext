@@ -20,7 +20,8 @@
 > [jax-neuronx](https://awsdocs-neuron.readthedocs-hosted.com/) PJRT plugin. Config and distributed initialization are
 > covered by CPU unit tests, and NKI flash-attention outputs and gradients are tested in the CPU simulator. Dense
 > llama2-7b pre-training has been run end to end on a trn2.48xlarge with `attention=dot_product` and
-> `attention=flash` ([results](../../hw_validation/README.md)).
+> `attention=flash`; a tiny Mixtral MoE has also completed forward/backward training through the portable
+> `jax.lax.ragged_dot` path ([results](../../hw_validation/README.md)).
 
 ## Feature status
 
@@ -50,8 +51,8 @@ has been exercised on Trainium hardware.
 | Tensor parallelism | 🟡 | Expected through the generic JAX mesh path; not validated |
 | Pipeline parallelism | 🟡 | Not validated |
 | Multi-node training over EFA | 🟡 | Distributed initialization was added, but no multi-node run has completed |
-| MoE with `jax.lax.ragged_dot` | 🟡 | TPU-specific GMM kernels are disabled; no MoE forward/backward hardware run |
-| Additional model families | 🟡 | Only Llama 2 and a synthetic tiny configuration were validated |
+| MoE with `jax.lax.ragged_dot` | ✅ | Tiny 8-expert, top-2 Mixtral completed 100 forward/backward optimizer steps |
+| Additional model families | 🟡 | Llama 2 and a tiny Mixtral configuration were validated; broader coverage is pending |
 | Clean-venv installation | 🟡 | Documented, but validation reused a Neuron container environment |
 | `attention=autoselected` using NKI flash | 🟡 | Currently selects dot-product attention on Neuron |
 | Chunked prefill | ❌ | Not supported by the NKI flash-attention integration |

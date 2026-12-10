@@ -91,6 +91,23 @@ All three optimizer steps completed with finite gradients and loss: 10.8892, 10.
 conversational formatting, chat-template application, SFT masking, packing, sharding, forward, backward, and optimizer
 execution together. The separate Tunix post-training entry point was not exercised by this run.
 
+## Mixtral MoE with JAX ragged dot on trn2.48xlarge (2026-12-10)
+
+A one-layer tiny Mixtral configuration (embedding dimension 128, expert MLP dimension 256, 8 experts, top-2 routing,
+vocabulary 1024, sequence length 128) ran through the portable `jax.lax.ragged_dot` path with the default 64-way
+FSDP mesh. The run used synthetic data, dot-product attention, bfloat16 activations and weights, and no TPU-specific
+Megablox or Tokamax GMM kernels.
+
+The first compile exposed that Trainium does not support the stable XLA `sort` used by MoE routing. Commit
+`6913dc5ff` replaces that Neuron routing operation with float16 TopK, whose lower-index tie ordering preserves stable
+expert grouping, and uses an exact scatter to invert routing permutations without another sort. Four focused CPU
+tests cover ordering parity, lowering structure, inverse-permutation correctness, and the float16 expert-count limit.
+
+After the fix, a three-step forward/backward smoke completed, followed by 100 optimizer steps with finite gradients
+and no compiler or runtime errors. Loss decreased from 7.420188 to 7.408937; the first-10 average was 7.419997 and
+the last-10 average was 7.408950. This validates the Mixtral router, token permutation and unpermutation, grouped
+expert forward and backward through `jax.lax.ragged_dot`, FSDP, and optimizer update together at this tiny scale.
+
 ## Flash attention fix (bf5be63)
 
 At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive

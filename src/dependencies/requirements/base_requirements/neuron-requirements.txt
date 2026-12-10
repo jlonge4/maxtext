@@ -10,5 +10,7 @@ jax-neuronx==0.11.2.*
 libneuronxla>=3.0.12874.0
 neuronx-cc
 nki
+# Tokamax 0.0.18 requires JAX 0.12, which is newer than the jax-neuronx cap above.
+tokamax>=0.0.16,<0.0.18,!=0.1.0
 # NKI flash attention kernels (attention_cte / attention_bwd); not published to a package index.
 nki-library @ git+https://github.com/aws-neuron/nki-library@7c9c5314a94c4e78c706d62c0237f6bfbcd8df3e

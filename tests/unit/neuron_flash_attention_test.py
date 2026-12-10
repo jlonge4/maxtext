@@ -76,38 +76,40 @@ class NeuronFlashAttentionTest(parameterized.TestCase):
       packed,
       rtol,
   ):
-    keys = jax.random.split(jax.random.key(0), 4)
-    q = (jax.random.normal(keys[0], (2, num_q_heads, seq, head_dim)) * head_dim**-0.5).astype(dtype)
-    k = jax.random.normal(keys[1], (2, num_kv_heads, seq, head_dim)).astype(dtype)
-    v = jax.random.normal(keys[2], (2, num_kv_heads, seq, head_dim)).astype(dtype)
-    d_out = jax.random.normal(keys[3], q.shape).astype(jnp.float32)
-    segment_ids = None
-    if packed:
-      # Example 0: segments of 100, 60 and 96 tokens. Example 1: one 200-token segment, then padding (id 0).
-      segment_ids = jnp.stack(
-          [
-              jnp.repeat(
-                  jnp.array([1, 2, 3]),
-                  jnp.array([100, 60, 96]),
-                  total_repeat_length=seq,
-              ),
-              jnp.where(jnp.arange(seq) < 200, 1, 0),
-          ]
-      )
+    cpu_device = jax.devices("cpu")[0]
+    with jax.default_device(cpu_device):
+      keys = jax.random.split(jax.random.key(0), 4)
+      q = (jax.random.normal(keys[0], (2, num_q_heads, seq, head_dim)) * head_dim**-0.5).astype(dtype)
+      k = jax.random.normal(keys[1], (2, num_kv_heads, seq, head_dim)).astype(dtype)
+      v = jax.random.normal(keys[2], (2, num_kv_heads, seq, head_dim)).astype(dtype)
+      d_out = jax.random.normal(keys[3], q.shape).astype(jnp.float32)
+      segment_ids = None
+      if packed:
+        # Example 0: segments of 100, 60 and 96 tokens. Example 1: one 200-token segment, then padding (id 0).
+        segment_ids = jnp.stack(
+            [
+                jnp.repeat(
+                    jnp.array([1, 2, 3]),
+                    jnp.array([100, 60, 96]),
+                    total_repeat_length=seq,
+                ),
+                jnp.where(jnp.arange(seq) < 200, 1, 0),
+            ]
+        )
 
-    def loss(fn, q, k, v):
-      return jnp.sum(fn(q, k, v).astype(jnp.float32) * d_out)
+      def loss(fn, q, k, v):
+        return jnp.sum(fn(q, k, v).astype(jnp.float32) * d_out)
 
-    def nki_fn(q, k, v):
-      return neuron_flash.flash_attention(q, k, v, segment_ids, sliding_window=sliding_window, simulate=True)
+      def nki_fn(q, k, v):
+        return neuron_flash.flash_attention(q, k, v, segment_ids, sliding_window=sliding_window, simulate=True)
 
-    def ref_fn(q, k, v):
-      return _reference_attention(q, k, v, sliding_window, segment_ids)
+      def ref_fn(q, k, v):
+        return _reference_attention(q, k, v, sliding_window, segment_ids)
 
-    out = jax.jit(nki_fn)(q, k, v)
-    grads = jax.jit(jax.grad(lambda *a: loss(nki_fn, *a), argnums=(0, 1, 2)))(q, k, v)
-    ref_out = ref_fn(q, k, v)
-    ref_grads = jax.grad(lambda *a: loss(ref_fn, *a), argnums=(0, 1, 2))(q, k, v)
+      out = jax.jit(nki_fn, backend="cpu")(q, k, v)
+      grads = jax.jit(jax.grad(lambda *a: loss(nki_fn, *a), argnums=(0, 1, 2)), backend="cpu")(q, k, v)
+      ref_out = ref_fn(q, k, v)
+      ref_grads = jax.grad(lambda *a: loss(ref_fn, *a), argnums=(0, 1, 2))(q, k, v)
 
     def rel(a, r):
       return float(jnp.linalg.norm(a.astype(jnp.float32) - r) / jnp.linalg.norm(r))

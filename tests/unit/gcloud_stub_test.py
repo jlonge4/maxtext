@@ -23,6 +23,9 @@ import os
 import unittest
 from unittest import mock
 
+import jax
+import jax.numpy as jnp
+
 from maxtext.common import gcloud_stub
 from maxtext.utils import gcs_utils
 
@@ -77,6 +80,29 @@ class GCloudStubTest(unittest.TestCase):
 
         self.assertTrue(hasattr(engine_api, "Engine"))
         self.assertTrue(hasattr(engine_api, "ResultTokens"))
+
+  def test_stub_result_tokens_can_be_returned_from_jit(self):
+    _, engine_api, _, _, _ = gcloud_stub._jetstream_stubs()
+
+    @jax.jit
+    def make_result_tokens(data, log_prob):
+      return engine_api.ResultTokens(
+          data=data,
+          tokens_idx=(0, 1),
+          valid_idx=(1, 2),
+          length_idx=2,
+          log_prob=log_prob,
+          samples_per_slot=1,
+      )
+
+    result = make_result_tokens(jnp.array([[3, 5]], dtype=jnp.int32), jnp.array([[0.25]], dtype=jnp.float32))
+
+    self.assertSequenceEqual(result.tokens_idx, (0, 1))
+    self.assertSequenceEqual(result.valid_idx, (1, 2))
+    self.assertEqual(result.length_idx, 2)
+    self.assertEqual(result.samples_per_slot, 1)
+    self.assertTrue(jnp.array_equal(result.data, jnp.array([[3, 5]], dtype=jnp.int32)))
+    self.assertTrue(jnp.array_equal(result.log_prob, jnp.array([[0.25]], dtype=jnp.float32)))
 
   def test_monitoring_modules_returns_stub_tuple_when_decoupled_and_missing(self):
     # Force stub path regardless of installed deps.

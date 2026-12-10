@@ -70,13 +70,18 @@ class SetEngineVarsNNXTest(unittest.TestCase):
 
     self.assertEqual(engine.max_concurrent_decodes, 1)
     cache_batch_sizes = []
-    for cache_leaf, logical_axes in zip(
-        jax.tree.leaves(decode_state["cache"]),
-        jax.tree.leaves(engine.kv_cache_annotations_named),
-        strict=True,
-    ):
+
+    def record_cache_batch_size(cache_leaf, logical_axes):
       if "cache_batch" in logical_axes:
         cache_batch_sizes.append(cache_leaf.shape[logical_axes.index("cache_batch")])
+      return cache_leaf
+
+    jax.tree.map(
+        record_cache_batch_size,
+        decode_state["cache"],
+        engine.kv_cache_annotations_named,
+        is_leaf=lambda value: isinstance(value, tuple),
+    )
     self.assertTrue(cache_batch_sizes)
     self.assertEqual(set(cache_batch_sizes), {engine.max_concurrent_decodes})
 

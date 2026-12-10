@@ -55,7 +55,7 @@ has been exercised on Trainium hardware.
 | MoE with `jax.lax.ragged_dot` | ✅ | Tiny 8-expert, top-2 Mixtral completed 100 forward/backward optimizer steps |
 | Additional model families | 🟡 | Llama 2 and a tiny Mixtral configuration were validated; broader coverage is pending |
 | Clean-venv installation | 🟡 | Documented, but validation reused a Neuron container environment |
-| `attention=autoselected` using NKI flash | 🟡 | Currently selects dot-product attention on Neuron |
+| `attention=autoselected` using NKI flash | ✅ | Supported prefill shapes select NKI flash; decode and unsupported configurations fall back to dot product |
 | Chunked prefill | ❌ | Not supported by the NKI flash-attention integration |
 | Context parallelism: ring | ❌ | Unsupported |
 | Context parallelism: Ulysses | ❌ | Unsupported |

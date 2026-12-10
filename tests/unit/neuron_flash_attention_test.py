@@ -176,7 +176,7 @@ class NeuronAttentionOpIntegrationTest(absltest.TestCase):
         axis=1,
     )
 
-    def loss(op, weights):
+    def loss(op, weights, sinks=None):
       query = jnp.einsum("bse,eh->bsh", inputs, weights["q"]).reshape(1, seq, num_q_heads, head_dim)
       query = query * head_dim**-0.5
       key = jnp.einsum("bse,eh->bsh", inputs, weights["k"]).reshape(1, seq, num_kv_heads, head_dim)
@@ -189,6 +189,7 @@ class NeuronAttentionOpIntegrationTest(absltest.TestCase):
           segment_positions=None,
           lengths=None,
           model_mode=MODEL_MODE_TRAIN,
+          sinks=sinks,
       )
       if exponentials_sum is not None:
         output = output / exponentials_sum
@@ -208,8 +209,18 @@ class NeuronAttentionOpIntegrationTest(absltest.TestCase):
     ):
       flash_loss, flash_grads = jax.jit(jax.value_and_grad(lambda weights: loss(autoselected_op, weights)))(params)
       dot_loss, dot_grads = jax.jit(jax.value_and_grad(lambda weights: loss(dot_op, weights)))(params)
+      flash_call_count = len(flash_calls)
+      sinks = jnp.zeros((num_q_heads,), dtype=jnp.float32)
+      fallback_loss, fallback_grads = jax.jit(
+          jax.value_and_grad(lambda weights: loss(autoselected_op, weights, sinks=sinks))
+      )(params)
+      fallback_dot_loss, fallback_dot_grads = jax.jit(
+          jax.value_and_grad(lambda weights: loss(dot_op, weights, sinks=sinks))
+      )(params)
     self.assertGreater(len(flash_calls), 0)
+    self.assertEqual(len(flash_calls), flash_call_count)
     self.assertLess(abs(float(flash_loss - dot_loss)) / abs(float(dot_loss)), 1e-2)
+    np.testing.assert_allclose(fallback_loss, fallback_dot_loss, rtol=1e-6)
 
     learning_rate = 1e-2
     flash_updated = jax.tree.map(lambda weight, grad: weight - learning_rate * grad, params, flash_grads)
@@ -217,6 +228,7 @@ class NeuronAttentionOpIntegrationTest(absltest.TestCase):
     for name in params:
       relative_error = jnp.linalg.norm(flash_updated[name] - dot_updated[name]) / jnp.linalg.norm(dot_updated[name])
       self.assertLess(float(relative_error), 1e-2, name)
+      np.testing.assert_allclose(fallback_grads[name], fallback_dot_grads[name], rtol=1e-6)
 
 
 class NeuronFlashAttentionShapeTest(absltest.TestCase):

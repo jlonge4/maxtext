@@ -54,7 +54,7 @@ has been exercised on Trainium hardware.
 | MoE with `jax.lax.ragged_dot` | ✅ | Tiny 8-expert, top-2 Mixtral completed 100 forward/backward optimizer steps |
 | Additional model families | 🟡 | Llama 2 and a tiny Mixtral configuration were validated; broader coverage is pending |
 | Clean-venv installation | 🟡 | Documented, but validation reused a Neuron container environment |
-| `attention=autoselected` using NKI flash | 🟡 | Currently selects dot-product attention on Neuron |
+| `attention=autoselected` using NKI flash | ✅ | Supported prefill shapes select NKI flash; decode and unsupported configurations fall back to dot product |
 | Chunked prefill | ❌ | Not supported by the NKI flash-attention integration |
 | Context parallelism: ring | ❌ | Unsupported |
 | Context parallelism: Ulysses | ❌ | Unsupported |
@@ -73,8 +73,8 @@ has been exercised on Trainium hardware.
 `attention=flash` runs the [nki-library](https://github.com/aws-neuron/nki-library) prefill kernel
 (`attention_cte`) and its flash-attention backward (`attention_bwd`) through a `jax.custom_vjp`, with each
 device running the kernels on its shard under `shard_map`. It requires sequence lengths that are multiples of
-128, `head_dim <= 128`, and no context parallelism, attention sinks or logit soft-capping; decode falls back
-to dot product. `autoselected` still uses dot-product attention.
+128, `head_dim <= 128`, and no context parallelism, attention sinks or logit soft-capping. `autoselected` uses NKI
+flash for supported prefill calls and falls back to dot product for decode or unsupported configurations.
 
 With `hardware=neuron` on non-Neuron devices (for example CPU in unit tests), the kernels run in the NKI
 simulator, so the attention path, gradients included, can be tested without Trainium:

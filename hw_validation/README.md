@@ -139,6 +139,17 @@ errors. Loss decreased from 7.366582 to 7.097348. A mixed two-stage, 32-way FSDP
 peers adjacent leaves the FSDP replica groups as unsupported interleaved core sets; mixed-axis pipeline layouts need a
 more general topology-aware mesh mapper.
 
+## Autoselected NKI flash attention on trn2.48xlarge (2026-12-10)
+
+`attention=autoselected` now selects NKI flash attention for supported Neuron prefill shapes while preserving
+dot-product fallback for decode, short sequences, unsupported shapes, and unsupported masking features. A focused
+integration test verifies that the autoselected path invokes the NKI wrapper and matches dot-product loss and
+parameter-update gradients.
+
+A tiny one-layer Llama 2 configuration then completed three forward/backward optimizer steps on two logical cores
+with sequence length 128, GQA, bfloat16 activations and weights, and `attention=autoselected`. Loss remained finite
+and decreased from 7.454602 to 7.449308. The complete focused Neuron flash/configuration suite passed 26 tests.
+
 ## Flash attention fix (bf5be63)
 
 At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive

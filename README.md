@@ -20,9 +20,9 @@ This branch is an experimental port of MaxText to AWS Trainium through the
 [jax-neuronx](https://awsdocs-neuron.readthedocs-hosted.com/) PJRT plugin. It adds `hardware=neuron`, distributed
 initialization for Trainium jobs, and NKI flash attention with a custom backward pass.
 
-The validated scope is single-host pre-training with data, FSDP, tensor, and pipeline parallelism, including dense
-Llama 2, dense Qwen 3, and a tiny Mixtral MoE. It is not yet a feature-parity Trainium backend for all MaxText training
-and inference workloads.
+The validated scope includes single-host pre-training with data, FSDP, tensor, and pipeline parallelism, including
+dense Llama 2, dense Qwen 3, and a tiny Mixtral MoE. MaxEngine prefill, KV-cache insertion, and autoregressive decode
+have also run end to end on Neuron. It is not yet a feature-parity Trainium backend for all MaxText workloads.
 
 ## Feature status
 
@@ -63,7 +63,7 @@ has been exercised on Trainium hardware.
 | Context parallelism: USP | ❌ | Unsupported |
 | Ragged decoding | ❌ | No Neuron kernel |
 | vLLM integration | ❌ | Unsupported |
-| Inference/decode support | ❌ | Not a validated backend; flash decode internally falls back to dot product |
+| MaxEngine prefill and autoregressive decode | ✅ | One-core tiny Llama 2 completed NKI prefill, KV-cache insertion, and four dot-product decode steps |
 | FP8 training | ❌ | Unsupported |
 | Qwix quantization | ❌ | Unsupported |
 | Megablox GMM | ❌ | TPU-specific; disabled on Neuron |
@@ -82,6 +82,7 @@ The current validation used:
 - Dot-product and NKI flash attention.
 - Qwen3-0.6B with Q/K normalization and autoselected NKI flash attention.
 - An 8-expert, top-2 tiny Mixtral using the portable `jax.lax.ragged_dot` MoE path.
+- MaxEngine NKI prefill, KV-cache insertion, and autoregressive dot-product decode on one logical core.
 
 The Llama 2 7B runs completed 20 optimizer steps with each attention implementation. A separate tiny Llama 2 run
 validated synchronous Orbax saves and fresh-process resume. See [the hardware validation report](hw_validation/README.md)
@@ -131,7 +132,7 @@ Current requirements and limitations:
 - Sequence lengths must be multiples of 128.
 - Head dimension must be at most 128.
 - No context parallelism, attention sinks, logit soft-capping, QK-Clip statistics, or chunked prefill.
-- Autoregressive flash decode falls back to dot-product attention, but inference is not a validated backend feature.
+- Autoregressive decode falls back to dot-product attention; NKI flash attention is used for supported prefill shapes.
 
 ## Multi-node configuration
 

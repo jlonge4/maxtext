@@ -21,7 +21,8 @@
 > covered by CPU unit tests, and NKI flash-attention outputs and gradients are tested in the CPU simulator. Dense
 > llama2-7b pre-training has been run end to end on a trn2.48xlarge with `attention=dot_product` and
 > `attention=flash`; Qwen3-0.6B and a tiny Mixtral MoE have also completed forward/backward training
-> ([results](../../hw_validation/README.md)).
+> ([results](../../hw_validation/README.md)). MaxEngine NKI prefill, KV-cache insertion, and autoregressive
+> dot-product decode have also run end to end on Neuron.
 
 ## Feature status
 
@@ -62,7 +63,7 @@ has been exercised on Trainium hardware.
 | Context parallelism: USP | ❌ | Unsupported |
 | Ragged decoding | ❌ | No Neuron kernel |
 | vLLM integration | ❌ | Unsupported |
-| Inference/decode support | ❌ | Not a validated backend; flash decode internally falls back to dot product |
+| MaxEngine prefill and autoregressive decode | ✅ | One-core tiny Llama 2 completed NKI prefill, KV-cache insertion, and four dot-product decode steps |
 | FP8 training | ❌ | Unsupported |
 | Qwix quantization | ❌ | Unsupported |
 | Megablox GMM | ❌ | TPU-specific; disabled on Neuron |

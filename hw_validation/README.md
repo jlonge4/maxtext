@@ -160,6 +160,18 @@ and each core used approximately 5.15 GB of device memory after parameter initia
 The reported perplexity overflowed because exponentiating the initially large but finite loss exceeds float32 range;
 the training loss itself remained finite and decreased throughout the run.
 
+## MaxEngine prefill and decode on trn2.48xlarge (2026-12-10)
+
+A tiny one-layer Llama 2 configuration ran MaxEngine on one logical Neuron core with a 128-token padded prompt,
+embedding dimension 32, two query and KV heads, head dimension 16, and vocabulary size 256. Supported prefill selected
+the NKI flash-attention path. The resulting KV cache was inserted into a one-slot autoregressive decode state, and four
+generation steps completed through the dot-product fallback with finite logits and monotonically advancing positions.
+
+This run also exposed two general MaxEngine issues. The optional JetStream fallback `ResultTokens` type was not a JAX
+PyTree, so a JIT-compiled prefill could not return it. Decode cache construction also used the training microbatch
+derived from every visible device instead of the device mesh passed to MaxEngine. Focused regressions now cover both
+contracts, and the end-to-end Neuron integration test passes after the fixes.
+
 ## Flash attention fix (bf5be63)
 
 At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive

@@ -44,6 +44,17 @@ from maxtext.utils import jax_reduced_compat
 from maxtext.utils import pipeline_utils
 
 
+def _neuron_stage_gather(xs: jax.Array, ids: jax.Array, ids_dim: int, mesh: Mesh) -> jax.Array:
+  """Selects one replicated slice per stage without lowering the batched slices to gather."""
+  out_spec = P(*("stage" if dim == ids_dim else None for dim in range(xs.ndim)))
+
+  @jax.shard_map(mesh=mesh, in_specs=(P(), P("stage")), out_specs=out_spec, check_vma=False)
+  def _gather_local(local_xs, local_ids):
+    return jax.lax.dynamic_slice_in_dim(local_xs, local_ids[0], 1, axis=ids_dim)
+
+  return _gather_local(xs, ids)
+
+
 # Maintainer note (XProf pipeline stage profiling):
 # `src/maxtext/utils/pipeline_trace_lens.py` decodes pipeline stages using the zero-cost `jax.named_scope`
 # markers below (`pp_stage_compute`, `pp_bubble_select`, `pp_shift`). If you add a new pipeline schedule,
@@ -397,6 +408,8 @@ class PipelineBase(nnx.Module):
     ids = self.shard_dim_by_stages(ids, 0, physical_partition_spec=None)
     if self.config.shard_mode == ShardMode.EXPLICIT:
       return self._explicit_stage_gather(xs, ids, ids_dim)
+    if self.config.hardware == "neuron":
+      return _neuron_stage_gather(xs, ids, ids_dim, self.mesh)
 
     def _gather_one(x, i):
       idx = tuple(i if d == ids_dim else slice(None) for d in range(ndim))

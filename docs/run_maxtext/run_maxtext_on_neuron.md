@@ -43,7 +43,7 @@ has been exercised on Trainium hardware.
 | Packed flash attention | ✅ | Kernel forward and gradient parity checked; not tested in full training |
 | Sequence length 2048 | ✅ | Validated with Llama 2 7B and direct kernel checks |
 | Synthetic input pipeline | ✅ | Used for all end-to-end training runs |
-| Real-dataset pre-training | 🟡 | Not yet run |
+| Real-dataset pre-training | ✅ | Tiny Llama 2 completed unpacked and packed LM1B runs; packed loss decreased over 100 steps |
 | Supervised fine-tuning | 🟡 | Uses the generic training path but has not been run on Trainium |
 | Checkpoint save, restore, and resume | ✅ | Tiny Llama 2 saved steps 0–1, then resumed in a fresh process at step 2 and completed through step 3 |
 | Data parallelism | 🟡 | Expected through the generic JAX mesh path; not independently validated |

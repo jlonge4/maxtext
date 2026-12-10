@@ -70,6 +70,17 @@ The cold step-0 save took 276 seconds because the first device-to-host transfer 
 subsequent checkpoint finalization took about 0.6 seconds. The Neuron container environment used JAX/JAXlib 0.11.2
 and Orbax 0.12.13, and `python -m pip check` reported no broken requirements after the run.
 
+## Real-data pre-training on trn2.48xlarge (2026-12-10)
+
+A 13-million-parameter tiny Llama 2 configuration used the public `dvruette/lm1b` Parquet dataset and the public
+GPT-2 tokenizer. Grain streamed all nine training shards, and both unpacked and packed sequence-length-128 runs
+completed with the default 64-way FSDP mesh.
+
+The unpacked three-step smoke processed variable amounts of non-padding text and kept finite loss. The packed run was
+then extended to 100 optimizer steps. Its first-10 average loss was 11.2876, its last-10 average was 11.1038, and its
+final loss was 11.0952. This is a 1.6% decrease between the opening and closing windows; individual batches ranged
+from 11.3082 to 11.0746.
+
 ## Flash attention fix (bf5be63)
 
 At 5a95259, `attention=flash` failed on device during tracing with `TypeError: ... primitive

@@ -44,7 +44,7 @@ has been exercised on Trainium hardware.
 | Packed flash attention | ✅ | Kernel forward and gradient parity checked; not tested in full training |
 | Sequence length 2048 | ✅ | Validated with Llama 2 7B and direct kernel checks |
 | Synthetic input pipeline | ✅ | Used for all end-to-end training runs |
-| Real-dataset pre-training | 🟡 | Not yet run |
+| Real-dataset pre-training | ✅ | Tiny Llama 2 completed unpacked and packed LM1B runs; packed loss decreased over 100 steps |
 | Supervised fine-tuning | 🟡 | Uses the generic training path but has not been run on Trainium |
 | Checkpoint save, restore, and resume | ✅ | Tiny Llama 2 saved steps 0–1, then resumed in a fresh process at step 2 and completed through step 3 |
 | Data parallelism | 🟡 | Expected through the generic JAX mesh path; not independently validated |
@@ -75,6 +75,7 @@ The current validation used:
 - A trn2.3xlarge with four logical Neuron cores for tiny-model training and direct NKI kernel checks.
 - A trn2.48xlarge with 64 logical Neuron cores for Llama 2 7B training.
 - Synthetic input data and sequence lengths up to 2048.
+- Real LM1B text with GPT-2 tokenization, both unpacked and packed.
 - 4-way and 64-way FSDP.
 - Dot-product and NKI flash attention.
 
@@ -159,8 +160,8 @@ manually on Trainium, but scheduled Trainium CI is still missing.
 ## Project status
 
 This is a bring-up branch intended to establish a working Trainium training path and make unsupported areas explicit.
-The highest-priority parity work is real datasets and SFT, MoE execution, additional mesh configurations, multi-node
-training, a second model family, and scheduled Trainium CI.
+The highest-priority parity work is SFT, MoE execution, additional mesh configurations, multi-node training, a second
+model family, and scheduled Trainium CI.
 
 ## License
 

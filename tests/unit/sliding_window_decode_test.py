@@ -37,25 +37,6 @@ from maxtext.utils import maxtext_utils, model_creation_utils
 from maxtext.inference.maxengine import maxengine
 from tests.utils.test_helpers import get_test_config_path
 
-# In cpu-unit where jetstream is not installed, gcloud_stub's ResultTokens is a plain class;
-# register it as a JAX pytree so MaxEngine._prefill_jit and _generate_jit can return it.
-if "_jetstream_stubs" in getattr(maxengine.engine_api.ResultTokens, "__qualname__", ""):
-  try:
-    jax.tree_util.register_pytree_node(
-        maxengine.engine_api.ResultTokens,
-        lambda r: ((r.data, r.log_prob), (r.tokens_idx, r.valid_idx, r.length_idx, r.samples_per_slot)),
-        lambda aux, children: maxengine.engine_api.ResultTokens(
-            data=children[0],
-            log_prob=children[1],
-            tokens_idx=aux[0],
-            valid_idx=aux[1],
-            length_idx=aux[2],
-            samples_per_slot=aux[3],
-        ),
-    )
-  except ValueError:
-    pass
-
 PROMPT = [3, 17, 42, 5, 9]
 STEPS = 30
 REL_TOL = 1e-3

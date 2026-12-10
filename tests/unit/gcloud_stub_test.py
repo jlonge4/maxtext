@@ -90,7 +90,7 @@ class GCloudStubTest(unittest.TestCase):
           data=data,
           tokens_idx=(0, 1),
           valid_idx=(1, 2),
-          length_idx=2,
+          length_idx=(2, 3),
           log_prob=log_prob,
           samples_per_slot=1,
       )
@@ -99,7 +99,7 @@ class GCloudStubTest(unittest.TestCase):
 
     self.assertSequenceEqual(result.tokens_idx, (0, 1))
     self.assertSequenceEqual(result.valid_idx, (1, 2))
-    self.assertEqual(result.length_idx, 2)
+    self.assertSequenceEqual(result.length_idx, (2, 3))
     self.assertEqual(result.samples_per_slot, 1)
     self.assertTrue(jnp.array_equal(result.data, jnp.array([[3, 5]], dtype=jnp.int32)))
     self.assertTrue(jnp.array_equal(result.log_prob, jnp.array([[0.25]], dtype=jnp.float32)))

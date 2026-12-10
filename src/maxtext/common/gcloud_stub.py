@@ -35,6 +35,8 @@ import importlib.util
 import os
 from typing import TypeVar
 
+from jax import tree_util
+
 
 def is_decoupled() -> bool:  # dynamic check so setting env after initial import still works
   """Return True when DECOUPLE_GCLOUD environment variable is set to TRUE."""
@@ -83,6 +85,7 @@ def _jetstream_stubs():
     def __init__(self, *a, **k):  # pylint: disable=unused-argument
       pass
 
+  @tree_util.register_pytree_node_class
   class ResultTokens:
     """Container for result token arrays used by JetStream."""
 
@@ -104,6 +107,24 @@ def _jetstream_stubs():
       self.length_idx = length_idx
       self.log_prob = log_prob
       self.samples_per_slot = samples_per_slot
+
+    def tree_flatten(self):
+      children = (self.data, self.log_prob)
+      aux_data = (self.tokens_idx, self.valid_idx, self.length_idx, self.samples_per_slot)
+      return children, aux_data
+
+    @classmethod
+    def tree_unflatten(cls, aux_data, children):
+      tokens_idx, valid_idx, length_idx, samples_per_slot = aux_data
+      data, log_prob = children
+      return cls(
+          data=data,
+          tokens_idx=tokens_idx,
+          valid_idx=valid_idx,
+          length_idx=length_idx,
+          log_prob=log_prob,
+          samples_per_slot=samples_per_slot,
+      )
 
   # Tokenizer placeholders (unused in decoupled tests due to runtime guard).
   class TokenizerParameters:  # pragma: no cover - placeholder

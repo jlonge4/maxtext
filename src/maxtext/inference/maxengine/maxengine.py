@@ -170,11 +170,12 @@ class MaxEngine(_BaseEngine):  # pyrefly: ignore[invalid-inheritance]
   """
 
   def __init__(self, config: Any, devices: Any | None = None):
-    self.config = config
-
     # Mesh definition
     devices_array = maxtext_utils.create_device_mesh(config=config, devices=devices)
     self._mesh = jax.sharding.Mesh(devices_array, config.mesh_axes)
+    inference_batch_size = int(config.per_device_batch_size * self._mesh.size)
+    config = config.replace(micro_batch_size_to_train_on=inference_batch_size)
+    self.config = config
 
     # Model and Optimizer definition.
     quant = quantizations.configure_quantization(config)

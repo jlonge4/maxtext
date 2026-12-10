@@ -62,6 +62,24 @@ class SetEngineVarsNNXTest(unittest.TestCase):
     self.assertIsNotNone(engine.kv_cache_shardings)
     self.assertGreater(len(jax.tree_util.tree_leaves(engine.kv_cache_annotations)), 0)
 
+  def test_selected_devices_control_decode_cache_batch(self):
+    cfg = self._nnx_config()
+    engine = maxengine.MaxEngine(cfg, jax.devices()[:1])
+
+    decode_state = engine.init_decode_state()
+
+    self.assertEqual(engine.max_concurrent_decodes, 1)
+    cache_batch_sizes = []
+    for cache_leaf, logical_axes in zip(
+        jax.tree.leaves(decode_state["cache"]),
+        jax.tree.leaves(engine.kv_cache_annotations_named),
+        strict=True,
+    ):
+      if "cache_batch" in logical_axes:
+        cache_batch_sizes.append(cache_leaf.shape[logical_axes.index("cache_batch")])
+    self.assertTrue(cache_batch_sizes)
+    self.assertEqual(set(cache_batch_sizes), {engine.max_concurrent_decodes})
+
 
 if __name__ == "__main__":
   unittest.main()
